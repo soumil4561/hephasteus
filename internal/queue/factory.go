@@ -15,6 +15,13 @@ type Message struct {
 	Attributes map[string]string
 }
 
+type QueueJob struct {
+	ID      string
+	Message Message
+	Ack     func()
+	Nack    func()
+}
+
 type MessageHandler func(msg Message) error
 
 func NewPublisher(config Config) (Publisher, error) {

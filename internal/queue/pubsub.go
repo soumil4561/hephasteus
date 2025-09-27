@@ -63,25 +63,30 @@ func NewPubSubSubscriber(projectID, topicName string, handler MessageHandler) (*
 		return nil, fmt.Errorf("pubsub.NewClient: %w", err)
 	}
 
+	subscriber := client.Subscriber(topicName)
+	subscriber.ReceiveSettings.MaxOutstandingMessages = 10
+
 	return &PubSubSubscriber{
 		client:     client,
-		subscriber: client.Subscriber(topicName),
+		subscriber: subscriber,
 		ctx:        ctx,
 		handler:    handler,
 	}, nil
 }
 
-func (sub *PubSubSubscriber) Pull() error {
+func (sub *PubSubSubscriber) Pull(jobs chan<- QueueJob) error {
 	return sub.subscriber.Receive(sub.ctx, func(_ context.Context, msg *pubsub.Message) {
 		wrapped := Message{
 			ID:         msg.ID,
 			BufferData: msg.Data,
 			Attributes: msg.Attributes,
 		}
-		if err := sub.handler(wrapped); err != nil {
-			msg.Nack()
-		} else {
-			msg.Ack()
+
+		jobs <- QueueJob{
+			ID:      msg.ID,
+			Message: wrapped,
+			Ack:     func() { msg.Ack() },
+			Nack:    func() { msg.Nack() },
 		}
 	})
 }

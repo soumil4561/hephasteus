@@ -9,6 +9,6 @@ type Publisher interface {
 
 // Subscriber is responsible for receiving messages.
 type Subscriber interface {
-	Pull() error
+	Pull(chan<- QueueJob) error
 	Close() error
 }
