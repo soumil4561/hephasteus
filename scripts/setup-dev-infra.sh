@@ -33,6 +33,10 @@ echo "Creating topics and subscriptions required"
 python3 ./scripts/publisher.py $GCP_PROJECT_ID create my-topic-1
 python3 ./scripts/subscriber.py $GCP_PROJECT_ID create my-topic-1 my-sub-1
 
+#test that publish is working
+echo "Sending test data"
+python3 ./scripts/publisher.py $GCP_PROJECT_ID publish my-topic-1
+
 #optional: drop venv
 # echo "dropping venv"
 # deactivate

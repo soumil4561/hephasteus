@@ -7,6 +7,16 @@ import (
 	"cloud.google.com/go/pubsub/v2"
 )
 
+var PubSubPublisherRequiredParams = []string{
+	"project-id",
+	"topic-name",
+}
+
+var PubSubSubscriberRequiredParams = []string{
+	"project-id",
+	"queue-name",
+}
+
 type PubSubPublisher struct {
 	client    *pubsub.Client
 	publisher *pubsub.Publisher
@@ -55,7 +65,7 @@ func (p *PubSubPublisher) Close() error {
 	return p.client.Close()
 }
 
-func NewPubSubSubscriber(projectID, topicName string, handler MessageHandler) (*PubSubSubscriber, error) {
+func NewPubSubSubscriber(projectID, queueName string, handler MessageHandler) (*PubSubSubscriber, error) {
 	ctx := context.Background()
 
 	client, err := pubsub.NewClient(ctx, projectID)
@@ -63,7 +73,7 @@ func NewPubSubSubscriber(projectID, topicName string, handler MessageHandler) (*
 		return nil, fmt.Errorf("pubsub.NewClient: %w", err)
 	}
 
-	subscriber := client.Subscriber(topicName)
+	subscriber := client.Subscriber(queueName)
 	subscriber.ReceiveSettings.MaxOutstandingMessages = 10
 
 	return &PubSubSubscriber{
@@ -93,4 +103,17 @@ func (sub *PubSubSubscriber) Pull(jobs chan<- QueueJob) error {
 
 func (sub *PubSubSubscriber) Close() error {
 	return sub.client.Close()
+}
+
+func init() {
+	backendFactoryMap["pubsub"] = backendFactory{
+		publisherRequiredParams:  PubSubPublisherRequiredParams,
+		subscriberRequiredParams: PubSubSubscriberRequiredParams,
+		publisherConstructor: func(params map[string]string) (Publisher, error) {
+			return NewPubSubPublisher(params["project-id"], params["topic-name"])
+		},
+		subscriberConstructor: func(params map[string]string, handler MessageHandler) (Subscriber, error) {
+			return NewPubSubSubscriber(params["project-id"], params["queue-name"], handler)
+		},
+	}
 }

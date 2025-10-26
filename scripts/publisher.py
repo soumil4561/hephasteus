@@ -508,18 +508,26 @@ def publish_messages(project_id: str, topic_id: str) -> None:
     # [START pubsub_quickstart_publisher]
     # [START pubsub_publish]
     from google.cloud import pubsub_v1
+    import json
 
     # TODO(developer)
-    # project_id = "your-project-id"
-    # topic_id = "your-topic-id"
+    project_id = "my-project"
+    topic_id = "my-topic-1"
 
     publisher = pubsub_v1.PublisherClient()
     # The `topic_path` method creates a fully qualified identifier
     # in the form `projects/{project_id}/topics/{topic_id}`
     topic_path = publisher.topic_path(project_id, topic_id)
 
-    for n in range(1, 10):
-        data_str = f"Message number {n}"
+    payload = {
+        "filter": {
+            "grayscale": True
+        },
+        "format": "jpeg"
+    }
+
+    for n in range(1, 5):
+        data_str = json.dumps(payload)
         # Data must be a bytestring
         data = data_str.encode("utf-8")
         # When you publish a message, the client returns a future.
@@ -544,7 +552,7 @@ def publish_messages_with_custom_attributes(project_id: str, topic_id: str) -> N
     publisher = pubsub_v1.PublisherClient()
     topic_path = publisher.topic_path(project_id, topic_id)
 
-    for n in range(1, 10):
+    for n in range(1, 5):
         data_str = f"Message number {n}"
         # Data must be a bytestring
         data = data_str.encode("utf-8")

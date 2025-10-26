@@ -1,5 +1,7 @@
 VERSION?=1.0.0
 
+PUBSUB_EMULATOR_HOST=localhost:8085
+
 DOCKER_IMAGE_BASE= image-processor
 DOCKER_IMAGE_WORKER= $(DOCKER_IMAGE_BASE)-worker
 DOCKER_IMAGE_API=$(DOCKER_IMAGE_BASE)-api
@@ -38,7 +40,7 @@ dev-api: check-air
 .PHONY: dev-worker
 dev-worker: check-air
 	@echo "Starting Worker dev server..."
-	air -c air.worker.toml
+	PUBSUB_EMULATOR_HOST=$(PUBSUB_EMULATOR_HOST) air -c air.worker.toml
 
 
 # ==========Build=============
@@ -55,6 +57,10 @@ build-worker:
 .PHONY: build
 build: install build-api build-worker
 
+#=========Test===========
+.PHONY: test
+test:
+	go test -v ./...
 
 #=========Cleanup===========
 .PHONY: clean
