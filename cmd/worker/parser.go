@@ -3,7 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
-	"image-processor/internal/transforms"
+	"hephaestus/internal/transforms"
 	"log"
 )
 

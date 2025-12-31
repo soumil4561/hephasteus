@@ -1,8 +1,8 @@
 package http
 
 import (
-	"image-processor/internal/auth"
-	"image-processor/internal/user"
+	"hephaestus/internal/auth"
+	"hephaestus/internal/user"
 
 	"github.com/go-chi/chi/v5"
 )

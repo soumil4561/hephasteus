@@ -11,7 +11,7 @@ import (
 
 func main() {
 	cmd := &cli.Command{
-		Name:  "boom",
+		Name:  "",
 		Usage: "make an explosive entrance",
 		Action: func(context.Context, *cli.Command) error {
 			fmt.Println("boom! I say!")

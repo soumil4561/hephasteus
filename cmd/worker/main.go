@@ -1,7 +1,7 @@
 package main
 
 import (
-	"image-processor/internal/queue"
+	"hephaestus/internal/queue"
 	"log"
 	"time"
 )
