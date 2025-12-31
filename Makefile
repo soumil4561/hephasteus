@@ -54,6 +54,11 @@ build-worker:
 	@mkdir -p bin
 	go build -o bin/worker ./cmd/worker
 
+.PHONY: build-cli
+build-cli:
+	@mkdir -p bin
+	go build -o bin/cli ./cmd/cli
+
 .PHONY: build
 build: install build-api build-worker
 

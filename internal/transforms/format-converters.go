@@ -6,6 +6,8 @@ import (
 	"image/jpeg"
 	"image/png"
 	"io"
+
+	"github.com/chai2010/webp"
 )
 
 type FormatSpec struct {
@@ -22,6 +24,8 @@ func FormatConversionHandler(newFormat string, w io.Writer, image image.Image) e
 		return convertToJPG(w, image)
 	case "png":
 		return convertToPNG(w, image)
+	case "webp":
+		return convertToWebp(w, image)
 	case "default":
 		return ErrUnsupportedFormatSpec
 	}
@@ -34,4 +38,8 @@ func convertToPNG(w io.Writer, image image.Image) error {
 
 func convertToJPG(w io.Writer, image image.Image) error {
 	return jpeg.Encode(w, image, &jpeg.Options{Quality: 75})
+}
+
+func convertToWebp(w io.Writer, image image.Image) error {
+	return webp.Encode(w, image, &webp.Options{Quality: 75})
 }
