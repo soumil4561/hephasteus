@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"hephaestus/internal/transforms"
 	"log"
 	"os"
@@ -105,7 +104,6 @@ func main() {
 		},
 
 		Action: func(ctx context.Context, cmd *cli.Command) error {
-			fmt.Println("Forge coming online....")
 			return HandlerFunc(ctx, cmd, options)
 		},
 	}
