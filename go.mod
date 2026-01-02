@@ -1,4 +1,4 @@
-module image-processor
+module hephaestus
 
 go 1.25
 

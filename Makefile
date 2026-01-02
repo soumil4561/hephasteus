@@ -2,7 +2,7 @@ VERSION?=1.0.0
 
 PUBSUB_EMULATOR_HOST=localhost:8085
 
-DOCKER_IMAGE_BASE= image-processor
+DOCKER_IMAGE_BASE= hephaestus
 DOCKER_IMAGE_WORKER= $(DOCKER_IMAGE_BASE)-worker
 DOCKER_IMAGE_API=$(DOCKER_IMAGE_BASE)-api
 
@@ -58,6 +58,7 @@ build-worker:
 build-cli:
 	@mkdir -p bin
 	go build -o bin/cli ./cmd/cli
+	chmod +x ./bin/cli
 
 .PHONY: build
 build: install build-api build-worker

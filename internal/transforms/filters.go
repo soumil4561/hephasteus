@@ -7,19 +7,17 @@ import (
 
 type basicRGBAFilterFunc func(float64, float64, float64) (uint8, uint8, uint8)
 
-type ColorFilterSpec struct {
-	Grayscale bool `json:"grayscale"`
-	Invert    bool `json:"invert"`
-	Sepia     bool `json:"sepia"`
+type FilterSpec struct {
+	Filter string
 }
 
-func FilterConversionHandler(img image.Image, spec ColorFilterSpec) image.Image {
-	switch {
-	case spec.Grayscale:
+func FilterConversionHandler(img image.Image, spec *FilterSpec) image.Image {
+	switch spec.Filter {
+	case "grayscale":
 		return processImageFilter(img, applyGrayscaleFilter)
-	case spec.Invert:
+	case "invert":
 		return processImageFilter(img, applyInvertFilter)
-	case spec.Sepia:
+	case "sepia":
 		return processImageFilter(img, applySepiaFilter)
 	default:
 		return img // no filter

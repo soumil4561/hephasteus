@@ -11,21 +11,22 @@ import (
 )
 
 type FormatSpec struct {
-	Format string
+	Format  string
+	Quality int
 }
 
 var (
 	ErrUnsupportedFormatSpec = errors.New("specified image format not supported")
 )
 
-func FormatConversionHandler(newFormat string, w io.Writer, image image.Image) error {
-	switch newFormat {
+func FormatConversionHandler(spec *FormatSpec, w io.Writer, image image.Image) error {
+	switch spec.Format {
 	case "jpeg":
-		return convertToJPG(w, image)
+		return convertToJPG(w, image, spec.Quality)
 	case "png":
 		return convertToPNG(w, image)
 	case "webp":
-		return convertToWebp(w, image)
+		return convertToWebp(w, image, spec.Quality)
 	case "default":
 		return ErrUnsupportedFormatSpec
 	}
@@ -36,10 +37,10 @@ func convertToPNG(w io.Writer, image image.Image) error {
 	return png.Encode(w, image)
 }
 
-func convertToJPG(w io.Writer, image image.Image) error {
-	return jpeg.Encode(w, image, &jpeg.Options{Quality: 75})
+func convertToJPG(w io.Writer, image image.Image, quality int) error {
+	return jpeg.Encode(w, image, &jpeg.Options{Quality: quality})
 }
 
-func convertToWebp(w io.Writer, image image.Image) error {
-	return webp.Encode(w, image, &webp.Options{Quality: 75})
+func convertToWebp(w io.Writer, image image.Image, quality int) error {
+	return webp.Encode(w, image, &webp.Options{Quality: float32(quality)})
 }

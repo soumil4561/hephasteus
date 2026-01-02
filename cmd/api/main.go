@@ -4,7 +4,7 @@ import (
 	"log"
 	stdhttp "net/http"
 
-	"image-processor/internal/http"
+	"hephaestus/internal/http"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"

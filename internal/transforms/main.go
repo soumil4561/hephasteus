@@ -5,31 +5,40 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
-	"log"
 	"os"
 )
 
 type TransformSpec struct {
-	Filter ColorFilterSpec `json:"filter"`
-	Format FormatSpec      `json:"format"`
-	Crop   CropImageSpec   `json:"crop"`
-	Resize ResizeImageSpec `json:"resize`
-	Flip   FlipSpec        `json:"flip"`
+	Filter *FilterSpec      `json:"filter"`
+	Format *FormatSpec      `json:"format"`
+	Crop   *CropImageSpec   `json:"crop"`
+	Resize *ResizeImageSpec `json:"resize"`
+	Flip   *FlipSpec        `json:"flip"`
 }
 
-func TransformImage(imageId int, transformDesc TransformSpec, w io.Writer) error {
-	//1. process image
-	image, err := OpenImage("girl.jpg")
-	if err != nil {
-		return err
+func TransformImage(
+	img image.Image,
+	spec *TransformSpec,
+	w io.Writer,
+) error {
+
+	if spec.Flip != nil && spec.Flip.AngleofAxis != -1 {
+		img = ProcessImageOrientation(img, spec.Flip)
 	}
-	// image = ProcessImageOrientation(image, transformDesc.Flip)
-	// image = ProcessImageCrop(image, transformDesc.Crop)
-	image = ProcessImageResize(image, transformDesc.Resize)
-	image = FilterConversionHandler(image, transformDesc.Filter)
-	return FormatConversionHandler(transformDesc.Format.Format, w, image)
-	//2. do the transforms
-	//3.result
+
+	if spec.Crop != nil {
+		img = ProcessImageCrop(img, spec.Crop)
+	}
+
+	if spec.Resize != nil {
+		img = ProcessImageResize(img, spec.Resize)
+	}
+
+	if spec.Filter != nil {
+		img = FilterConversionHandler(img, spec.Filter)
+	}
+
+	return FormatConversionHandler(spec.Format, w, img)
 }
 
 func OpenImage(path string) (image.Image, error) {
@@ -39,13 +48,9 @@ func OpenImage(path string) (image.Image, error) {
 	}
 	defer imageFile.Close()
 
-	image, format, err := image.Decode(imageFile)
+	image, _, err := image.Decode(imageFile)
 	if err != nil {
 		return nil, err
 	}
-
-	log.Println(format)
-	log.Printf("Max: (%d, %d), Min: (%d, %d)", image.Bounds().Max.X, image.Bounds().Max.X, image.Bounds().Min.X, image.Bounds().Min.Y)
-
 	return image, nil
 }

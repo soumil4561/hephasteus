@@ -31,7 +31,7 @@ var flipMatrixMap = map[int][4]int{
 	135: {-1, 1, -1, 1}, // 135° axis
 }
 
-func ProcessImageOrientation(img image.Image, spec FlipSpec) image.Image {
+func ProcessImageOrientation(img image.Image, spec *FlipSpec) image.Image {
 	bounds := img.Bounds()
 	newImage := image.NewRGBA(bounds)
 

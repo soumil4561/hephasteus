@@ -18,7 +18,7 @@ type ResizeImageSpec struct {
 	Height int
 }
 
-func ProcessImageResize(img image.Image, spec ResizeImageSpec) image.Image {
+func ProcessImageResize(img image.Image, spec *ResizeImageSpec) image.Image {
 	bounds := img.Bounds()
 	scaleX := float64(bounds.Dx()) / float64(spec.Width)
 	scaleY := float64(bounds.Dy()) / float64(spec.Height)
@@ -59,7 +59,7 @@ func ProcessImageResize(img image.Image, spec ResizeImageSpec) image.Image {
 	return newImage
 }
 
-func ProcessImageCrop(img image.Image, spec CropImageSpec) image.Image {
+func ProcessImageCrop(img image.Image, spec *CropImageSpec) image.Image {
 	bounds := image.Rect(0, 0, spec.Width, spec.Height)
 	newImage := image.NewRGBA(bounds)
 

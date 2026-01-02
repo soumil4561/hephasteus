@@ -1,4 +1,5 @@
-# image-processor
+# hephaestus
+An image processor 
 
 ## Local Development Setup
 Local development is streamlined using **scripts** and the **Makefile**, making it easy to set up, run, and clean your environment.
