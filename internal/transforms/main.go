@@ -1,6 +1,7 @@
 package transforms
 
 import (
+	"fmt"
 	"image"
 	_ "image/jpeg"
 	_ "image/png"
@@ -23,18 +24,22 @@ func TransformImage(
 ) error {
 
 	if spec.Flip != nil && spec.Flip.AngleofAxis != -1 {
+		fmt.Println("Flipping image")
 		img = ProcessImageOrientation(img, spec.Flip)
 	}
 
 	if spec.Crop != nil {
+		fmt.Println("Cropping image")
 		img = ProcessImageCrop(img, spec.Crop)
 	}
 
 	if spec.Resize != nil {
+		fmt.Println("Resizing image")
 		img = ProcessImageResize(img, spec.Resize)
 	}
 
 	if spec.Filter != nil {
+		fmt.Println("Filtering image")
 		img = FilterConversionHandler(img, spec.Filter)
 	}
 
