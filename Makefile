@@ -5,11 +5,15 @@ PUBSUB_EMULATOR_HOST=localhost:8085
 DOCKER_IMAGE_BASE= hephaestus
 DOCKER_IMAGE_WORKER= $(DOCKER_IMAGE_BASE)-worker
 DOCKER_IMAGE_API=$(DOCKER_IMAGE_BASE)-api
+DOCKER_COMPOSE_FILE=docker-compose.yml
+DOCKER_COMPOSE_CMD = docker compose -f $(DOCKER_COMPOSE_FILE)
+
+DATABASE_URL?=postgres://hephaestus_rw_user:hephaestus@localhost:5432/hephaestus?sslmode=disable
 
 #==========Setup=========
 .PHONY: install-air
 install-air:
-	go install github.com/cosmtrek/air@latest
+	go install github.com/air-verse/air@latest
 
 .PHONY: install
 install:
@@ -108,3 +112,28 @@ docker-rm:
 .PHONY: docker-clean
 docker-clean: docker-stop docker-rm
 	-docker rmi $(DOCKER_IMAGE_API):$(VERSION) $(DOCKER_IMAGE_WORKER):$(VERSION) $(DOCKER_IMAGE_BASE):$(VERSION)
+
+#=========Migrations===========
+.PHONY: create-migration
+create-migration:
+	@read -p "Enter migration name: " name; \
+	migrate create -ext sql -dir db/migrations $$name
+# 	$(DOCKER_COMPOSE_CMD) run --rm migration create -ext sql -dir db/migrations $$name
+
+.PHONY: apply-migration
+apply-migration:
+	migrate -path db/migrations -database "$(DATABASE_URL)" up
+
+.PHONY: rollback-migration
+rollback-migration:
+	migrate -path db/migrations -database "$(DATABASE_URL)" down
+
+.PHONY: force-migration
+force-migration:
+	@read -p "Enter version to force: " version; \
+	migrate -path db/migrations -database "$(DATABASE_URL)" force $$version
+
+#=========Compose Infra===========
+.PHONY: compose-up
+compose-up:
+	$(DOCKER_COMPOSE_CMD) up -d

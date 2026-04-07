@@ -78,7 +78,10 @@ func parseResizeSpecs(resize string) (*transforms.ResizeImageSpec, error) {
 }
 
 func parseFilterSpecs(filter string) (*transforms.FilterSpec, error) {
-	var availableFilter = []string{"none", "grayscale", "sepia", "invert"}
+	if filter == "none" {
+		return nil, nil
+	}
+	var availableFilter = []string{"grayscale", "sepia", "invert"}
 	if !slices.Contains(availableFilter, filter) {
 		return nil, fmt.Errorf("Invalid filter: %s", filter)
 	}

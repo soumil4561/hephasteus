@@ -3,6 +3,7 @@ package config
 import (
 	"log"
 	"os"
+	"strconv"
 )
 
 type WorkerConfig struct {
@@ -23,4 +24,93 @@ func LoadWorkerConfig() *WorkerConfig {
 	}
 
 	return cfg
+}
+
+type Config struct {
+	AppEnv   string
+	Port     string
+	LogLevel string
+
+	DB struct {
+		Host     string
+		Port     string
+		User     string
+		Password string
+		Name     string
+	}
+
+	JWT struct {
+		AccessSecret          string
+		RefreshSecret         string
+		AuthIssuer            string
+		AccessExpiryInMinutes uint
+		RefreshExpiryInDays   uint
+	}
+
+	S3 S3Config
+}
+
+func Load() *Config {
+	cfg := &Config{}
+
+	cfg.AppEnv = getEnv("APP_ENV", "development")
+	cfg.Port = getEnv("PORT", "8080")
+	cfg.LogLevel = getEnv("LOG_LEVEL", "info")
+
+	cfg.DB.Host = mustGet("DB_HOST")
+	cfg.DB.Port = mustGet("DB_PORT")
+	cfg.DB.User = mustGet("DB_USER")
+	cfg.DB.Password = mustGet("DB_PASSWORD")
+	cfg.DB.Name = mustGet("DB_NAME")
+
+	cfg.JWT.AccessSecret = getEnv("JWT_ACCESS_SECRET", "secret1")
+	cfg.JWT.RefreshSecret = getEnv("JWT_REFRESH_SECRET", "secret2")
+	cfg.JWT.AuthIssuer = getEnv("AUTH_ISSUER", "hephaestus")
+	cfg.JWT.RefreshExpiryInDays = getEnvAsInt("smth", 7)
+	cfg.JWT.AccessExpiryInMinutes = getEnvAsInt("smth", 30)
+
+	cfg.S3.AccessKeyId = mustGet("S3_ACCESS_KEY")
+	cfg.S3.SecretAccessKey = mustGet("S3_ACCESS_KEY")
+	cfg.S3.Endpoint = mustGet("S3_ENDPOINT")
+	cfg.S3.Region = getEnv("S3_REGION", "us-east1")
+	cfg.S3.Bucket = getEnv("S3_BUCKET", "hephaestus")
+
+	return cfg
+}
+
+func getEnv(key, fallback string) string {
+	if v, ok := os.LookupEnv(key); ok {
+		return v
+	}
+	return fallback
+}
+
+func mustGet(key string) string {
+	v, ok := os.LookupEnv(key)
+	if !ok {
+		log.Fatalf("missing required env var: %s", key)
+	}
+	return v
+}
+
+func getEnvAsInt(key string, fallback uint) uint {
+	if v, ok := os.LookupEnv(key); ok {
+		val, err := strconv.ParseUint(v, 10, 64)
+		if err != nil {
+			return fallback
+		}
+		return uint(val)
+	}
+	return fallback
+}
+
+func getEnvAsBool(key string, fallback bool) bool {
+	if v, ok := os.LookupEnv(key); ok {
+		val, err := strconv.ParseBool(v)
+		if err != nil {
+			return fallback
+		}
+		return val
+	}
+	return fallback
 }

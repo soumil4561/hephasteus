@@ -1,21 +1,18 @@
 package main
 
 import (
-	"log"
-	stdhttp "net/http"
-
-	"hephaestus/internal/http"
-
-	"github.com/go-chi/chi/v5"
-	"github.com/go-chi/chi/v5/middleware"
+	"hephaestus/internal/config"
 )
 
-const PORT string = ":8080"
-
 func main() {
-	log.Println("Application starting")
-	router := chi.NewRouter()
-	router.Use(middleware.Logger)
-	router.Route("/api", http.ApiRouter)
-	log.Fatal(stdhttp.ListenAndServe(PORT, router))
+	//1. first load up the config
+	cfg := config.Load()
+
+	//2. get new application instance
+	app := NewApp(cfg)
+
+	// Start application
+	if err := app.Start(); err != nil {
+		app.logger.Error("Application startup failed", "error", err)
+	}
 }
