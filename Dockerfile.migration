@@ -1,0 +1,14 @@
+FROM golang:1.26-alpine AS builder
+
+RUN go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@latest
+
+FROM scratch
+
+WORKDIR /app
+
+COPY --from=builder /etc/passwd /etc/passwd
+COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
+COPY --from=builder /go/bin/migrate /migrate
+COPY /db/migrations /app/db/migrations
+
+ENTRYPOINT ["/migrate"]
