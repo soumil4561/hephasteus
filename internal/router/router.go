@@ -3,6 +3,7 @@ package router
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -21,18 +22,28 @@ func (r *Router) Init() {
 }
 
 // NewServer builds a new server with logging and recovery middleware.
-func NewRouter() *Router {
+func NewRouter(logger *slog.Logger) *Router {
 	router := echo.New()
 	router.Use(middleware.RequestLoggerWithConfig(middleware.RequestLoggerConfig{
 		LogMethod: true,
 		LogURI:    true,
 		LogStatus: true,
 		LogValuesFunc: func(c *echo.Context, v middleware.RequestLoggerValues) error {
-			c.Logger().Info(fmt.Sprintf("method=%s, uri=%s, status=%d", v.Method, v.URI, v.Status))
+			if v.Error == nil {
+				logger.LogAttrs(context.Background(), slog.LevelInfo, "REQUEST",
+					slog.String("uri", v.URI),
+					slog.Int("status", v.Status),
+				)
+			} else {
+				logger.LogAttrs(context.Background(), slog.LevelError, "REQUEST_ERROR",
+					slog.String("uri", v.URI),
+					slog.Int("status", v.Status),
+					slog.String("err", v.Error.Error()),
+				)
+			}
 			return nil
 		},
 	}))
-	router.Use(middleware.Recover())
 
 	return &Router{
 		Echo: router,
