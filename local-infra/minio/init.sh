@@ -15,6 +15,8 @@ done
 
 echo "minio started. Running initialization..."
 
+echo $(mc admin info local)
+
 mc mb local/uploads || true
 mc mb local/processed || true
 
