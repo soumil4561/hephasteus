@@ -13,6 +13,8 @@ import (
 	"hephaestus/internal/images"
 	"hephaestus/internal/logger"
 	"hephaestus/internal/router"
+	"hephaestus/internal/storage"
+	"hephaestus/internal/transforms"
 	"hephaestus/internal/user"
 
 	"github.com/aws/aws-sdk-go-v2/service/s3"
@@ -71,15 +73,17 @@ func (a *App) Start() error {
 }
 
 func initHandlers(logger *slog.Logger, db *gorm.DB, s3 *s3.Client, config *config.Config) *api.Handlers {
+	transformer := transforms.NewTransformer(logger)
+	StorageSvc := storage.NewS3Storage(s3, logger)
 	userHandler, userSvc := user.Init(logger, db)
-	authHandler, _ := auth.Init(logger, db, userSvc, auth.TokenManagerConfig{
+	authHandler := auth.Init(logger, db, userSvc, auth.TokenManagerConfig{
 		AccessSecret:  config.JWT.AccessSecret,
 		RefreshSecret: config.JWT.RefreshSecret,
 		Issuer:        config.JWT.AuthIssuer,
 		AccessExpiry:  config.JWT.AccessExpiryInMinutes,
 		RefreshExpiry: config.JWT.RefreshExpiryInDays,
 	})
-	imageHandler := images.Init(logger, db, s3, &config.S3)
+	imageHandler := images.Init(logger, db, transformer, StorageSvc, config.S3.UploadBucket, config.S3.ProcessedBucket)
 
 	return &api.Handlers{
 		UserHandler:  userHandler,
