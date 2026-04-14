@@ -30,13 +30,18 @@ func JWTSuccessHandler(c *echo.Context) error {
 }
 
 func JWTErrorHandler(c *echo.Context, err error) error {
-	return nil
+	return &utils.AppError{
+		HTTPStatus: http.StatusUnauthorized,
+		Code:       "JWT_AUTHENTICATION_FAILED",
+		Internal:   err,
+		Message:    err.Error(),
+	}
 }
 
 func JWTMiddleware(accessSecret string) echo.MiddlewareFunc {
 	jwtConfig := echojwt.Config{
 		SuccessHandler: JWTSuccessHandler,
-		// ErrorHandler:   JWTErrorHandler,
+		ErrorHandler:   JWTErrorHandler,
 		// ContinueOnIgnoredError: true,
 		SigningKey: []byte(accessSecret),
 		NewClaimsFunc: func(c *echo.Context) jwt.Claims {
