@@ -1,8 +1,16 @@
 package utils
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+
 	"golang.org/x/crypto/bcrypt"
 )
+
+func HashString(str string) string {
+	hash := sha256.Sum256([]byte(str))
+	return hex.EncodeToString(hash[:])
+}
 
 // HashPassword generates a bcrypt hash for the given password.
 func HashPassword(password string) (string, error) {

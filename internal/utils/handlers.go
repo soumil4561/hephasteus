@@ -3,6 +3,7 @@ package utils
 import (
 	"encoding/json"
 	"log/slog"
+	"strconv"
 
 	"github.com/labstack/echo/v5"
 )
@@ -24,4 +25,13 @@ func GetUserIdFromEchoContext(c *echo.Context, logger *slog.Logger) (int, error)
 		return userID, &AppError{}
 	}
 	return userID, nil
+}
+
+func GetIntQueryParam(c *echo.Context, key string, fallback int) int {
+	valStr := c.QueryParamOr(key, strconv.Itoa(fallback))
+	val, err := strconv.Atoi(valStr)
+	if err != nil || val < 1 {
+		return fallback
+	}
+	return val
 }

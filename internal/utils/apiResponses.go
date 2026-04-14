@@ -53,3 +53,7 @@ func ErrorResponse(c *echo.Context, statusCode int, errorCode string, message st
 		},
 	})
 }
+
+func NoContentResponse(c *echo.Context, statusCode int) error {
+	return c.NoContent(statusCode)
+}
