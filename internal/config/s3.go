@@ -14,7 +14,8 @@ type S3Config struct {
 	Region          string
 	AccessKeyId     string
 	SecretAccessKey string
-	Bucket          string
+	UploadBucket    string
+	ProcessedBucket string
 }
 
 func NewS3Client(cfg S3Config) *s3.Client {

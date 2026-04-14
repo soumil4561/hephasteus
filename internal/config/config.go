@@ -72,8 +72,9 @@ func Load() *Config {
 	cfg.S3.AccessKeyId = mustGet("S3_ACCESS_KEY")
 	cfg.S3.SecretAccessKey = mustGet("S3_ACCESS_KEY")
 	cfg.S3.Endpoint = mustGet("S3_ENDPOINT")
-	cfg.S3.Region = getEnv("S3_REGION", "us-east1")
-	cfg.S3.Bucket = getEnv("S3_BUCKET", "hephaestus")
+	cfg.S3.Region = getEnv("S3_REGION", "us-east-1")
+	cfg.S3.UploadBucket = getEnv("S3_UPLOAD_BUCKET", "uploads")
+	cfg.S3.ProcessedBucket = getEnv("S3_PROCESSED_BUCKET", "processed")
 
 	return cfg
 }
