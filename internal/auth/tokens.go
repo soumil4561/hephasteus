@@ -55,11 +55,17 @@ func (mgr *TokenManager) Generate(tokenType TokenType, userId string) (string, e
 }
 
 func (mgr *TokenManager) RefreshToken(refreshToken string) (string, error) {
-	token, _ := jwt.ParseWithClaims(refreshToken, &jwt.RegisteredClaims{}, func(t *jwt.Token) (interface{}, error) {
+	token, err := jwt.ParseWithClaims(refreshToken, &jwt.RegisteredClaims{}, func(t *jwt.Token) (interface{}, error) {
 		return []byte(mgr.RefreshSecret), nil
 	})
+	if err != nil || !token.Valid {
+		return "", ErrInvalidToken
+	}
 
-	userId, _ := token.Claims.GetSubject()
+	userId, err := token.Claims.GetSubject()
+	if err != nil {
+		return "", err
+	}
 	expiry := time.Duration(mgr.AccessExpiry) * time.Minute
 
 	claims := jwt.RegisteredClaims{

@@ -1,5 +1,5 @@
 package user
 
 type GetUsersResponse struct {
-	users *[]User `json:users`
+	Users *[]User `json:"users"`
 }

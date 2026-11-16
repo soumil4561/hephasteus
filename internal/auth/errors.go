@@ -17,4 +17,9 @@ var (
 		Code:       "USER_ALREADY_EXISTS",
 		Message:    "user already exists",
 	}
+	ErrInvalidToken = &utils.AppError{
+		HTTPStatus: http.StatusUnauthorized,
+		Code:       "INVALID_TOKEN",
+		Message:    "invalid token",
+	}
 )
