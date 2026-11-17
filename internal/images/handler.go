@@ -56,9 +56,14 @@ func (h *Handler) UploadStatus(c *echo.Context) error {
 		return utils.ErrorResponse(c, http.StatusUnprocessableEntity, "INVALID_PAYLOAD", err.Error())
 	}
 
-	err := h.service.UpdateImageUploadStatus(ctx, payload.FileId, payload.Status)
+	userId, err := utils.GetUserIdFromEchoContext(c, c.Echo().Logger)
 	if err != nil {
-		logger.Error(err.Error())
+		return err
+	}
+
+	err = h.service.UpdateImageUploadStatus(ctx, userId, payload.FileId, payload.Status)
+	if err != nil {
+		return err
 	}
 	return utils.NoContentResponse(c, http.StatusOK)
 }

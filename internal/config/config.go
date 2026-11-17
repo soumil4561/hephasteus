@@ -4,6 +4,7 @@ import (
 	"log"
 	"os"
 	"strconv"
+	"strings"
 )
 
 type WorkerConfig struct {
@@ -27,9 +28,11 @@ func LoadWorkerConfig() *WorkerConfig {
 }
 
 type Config struct {
-	AppEnv   string
-	Port     string
-	LogLevel string
+	AppEnv                 string
+	Port                   string
+	LogLevel               string
+	CorsAllowedOrigins     []string
+	ImageUploadSizeLimitMB uint
 
 	DB struct {
 		Host     string
@@ -75,6 +78,13 @@ func Load() *Config {
 	cfg.S3.Region = getEnv("S3_REGION", "us-east-1")
 	cfg.S3.UploadBucket = getEnv("S3_UPLOAD_BUCKET", "uploads")
 	cfg.S3.ProcessedBucket = getEnv("S3_PROCESSED_BUCKET", "processed")
+
+	originsStr := getEnv("CORS_ALLOWED_ORIGINS", "")
+	if originsStr != "" {
+		cfg.CorsAllowedOrigins = strings.Split(originsStr, ",")
+	}
+
+	cfg.ImageUploadSizeLimitMB = getEnvAsUint("IMAGE_UPLOAD_SIZE_LIMIT_MB", 10)
 
 	return cfg
 }

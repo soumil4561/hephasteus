@@ -29,6 +29,6 @@ func (h *Handler) GetUsers(c *echo.Context) error {
 		return err
 	}
 	return utils.JSONResponse(c, http.StatusOK, "successfully retrieved users", &GetUsersResponse{
-		users: users,
+		Users: users,
 	}, nil)
 }

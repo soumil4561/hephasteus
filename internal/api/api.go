@@ -14,6 +14,7 @@ import (
 	"github.com/go-playground/validator/v10"
 	"github.com/labstack/echo/v5"
 	"github.com/labstack/echo/v5/middleware"
+	echoSwagger "github.com/swaggo/echo-swagger/v2"
 )
 
 type Handlers struct {
@@ -40,24 +41,36 @@ func (api *Api) InitRoutes(router *router.Router, cfg *config.Config) {
 }
 
 func initV1Routes(r *echo.Group, handlers *Handlers, cfg *config.Config) {
-	auth.InitRoutes(r.Group("/auth"), handlers.AuthHandler)
+	if cfg.AppEnv == "dev" || cfg.AppEnv == "local" || cfg.AppEnv == "devolpment" {
+		initDevelopmentRoutes(r, handlers)
+	}
+	initPublicRoutes(r, handlers)
 	initProtectedRoutes(r, handlers, cfg)
+}
+
+func initDevelopmentRoutes(r *echo.Group, handlers *Handlers) {
+	r.GET("/swagger/*", echoSwagger.WrapHandler)
+	user.InitRoutes(r.Group("/user"), handlers.UserHandler)
+
+}
+
+func initPublicRoutes(r *echo.Group, handlers *Handlers) {
+	auth.InitRoutes(r.Group("/auth"), handlers.AuthHandler)
 }
 
 func initProtectedRoutes(r *echo.Group, handlers *Handlers, cfg *config.Config) {
 	r.Use(middlewares.JWTMiddleware(cfg.JWT.AccessSecret))
-	user.InitRoutes(r.Group("/user"), handlers.UserHandler)
 	images.InitRoutes(r.Group("/images"), handlers.ImageHandler)
 }
 
-func (api *Api) InitMiddlewares(router *router.Router) {
+func (api *Api) InitMiddlewares(router *router.Router, cfg *config.Config) {
 	//1. panic recovery
 	router.RegisterMiddleware(middleware.Recover())
 	//2. global error handler
 	router.Echo.HTTPErrorHandler = middlewares.ErrorHandler
 	//3. cors config
 	router.RegisterMiddleware(middleware.CORSWithConfig(middleware.CORSConfig{
-		AllowOrigins: []string{"http://localhost:5173"},
+		AllowOrigins: cfg.CorsAllowedOrigins,
 		AllowMethods: []string{
 			http.MethodGet,
 			http.MethodPost,
@@ -75,4 +88,6 @@ func (api *Api) InitMiddlewares(router *router.Router) {
 	}))
 	//4. validator
 	router.Echo.Validator = &utils.CustomValidator{Validator: validator.New()}
+	//5. Body Limit Middleware
+	router.RegisterMiddleware(middleware.BodyLimit(int64(cfg.ImageUploadSizeLimitMB)))
 }

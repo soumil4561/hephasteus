@@ -14,7 +14,7 @@ func NewRepository(db *gorm.DB) *Repository {
 	return &Repository{db: db}
 }
 
-func (repo *Repository) GetImage(ctx context.Context, imageId int) (Image, error) {
+func (repo *Repository) GetImage(ctx context.Context, imageId string) (Image, error) {
 	return gorm.G[Image](repo.db).Where("id=?", imageId).First(ctx)
 }
 

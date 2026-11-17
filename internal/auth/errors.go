@@ -7,10 +7,10 @@ import (
 )
 
 var (
-	ErrInvalidPassword = &utils.AppError{
+	ErrInvalidUserOrPassword = &utils.AppError{
 		HTTPStatus: http.StatusUnauthorized,
 		Code:       "INVALID_CREDENTIALS",
-		Message:    "incorrect password entered",
+		Message:    "incorrect username or password",
 	}
 	ErrUserAlreadyExists = &utils.AppError{
 		HTTPStatus: http.StatusConflict,

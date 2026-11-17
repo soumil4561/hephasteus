@@ -7,7 +7,7 @@ import (
 )
 
 type UploadStatusRequest struct {
-	FileId string `json:"file_id"`
+	FileId string `json:"file_id" validate:"required,uuid"`
 	Status bool   `json:"status"`
 }
 

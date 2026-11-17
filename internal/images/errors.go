@@ -21,4 +21,14 @@ var (
 		Code:       "IMAGE_GENERATION_ERROR",
 		Message:    "error generating image preview",
 	}
+	ErrImageNotFound = &utils.AppError{
+		HTTPStatus: http.StatusBadRequest,
+		Code:       "IMAGE_NOT_FOUND",
+		Message:    "image not found",
+	}
+	ErrNotImageOwner = &utils.AppError{
+		HTTPStatus: http.StatusBadRequest,
+		Code:       "NOT_IMAGE_OWNER",
+		Message:    "not the owner of the image",
+	}
 )

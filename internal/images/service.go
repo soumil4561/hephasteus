@@ -61,7 +61,12 @@ func (svc *Service) GetSignedUrl(ctx context.Context, userId int) (string, strin
 	return fileId.String(), url, nil
 }
 
-func (svc *Service) UpdateImageUploadStatus(ctx context.Context, fileId string, status bool) error {
+func (svc *Service) UpdateImageUploadStatus(ctx context.Context, userId int, fileId string, status bool) error {
+	// check file ownership
+	_, err := svc.checkImageOwnership(ctx, uint(userId), fileId)
+	if err != nil {
+		return err
+	}
 	if status {
 		image := Image{
 			Status: "COMPLETED",
@@ -97,7 +102,6 @@ func (svc *Service) FetchUserImages(ctx context.Context, userId int, page, limit
 }
 
 func (svc *Service) UploadImage(ctx context.Context, userId uint, image io.ReadCloser) error {
-
 	//but lets say we have the url somehow
 	// image := &Image{
 	// 	UserId: userId,
@@ -128,6 +132,17 @@ func (svc *Service) UploadImage(ctx context.Context, userId uint, image io.ReadC
 	return nil
 }
 
+func (svc *Service) checkImageOwnership(ctx context.Context, userId uint, fileId string) (*Image, error) {
+	img, err := svc.repository.GetImage(ctx, fileId)
+	if err != nil {
+		return nil, ErrImageNotFound
+	}
+	if img.UserId != uint(userId) {
+		return nil, ErrNotImageOwner
+	}
+	return &img, nil
+}
+
 func (svc *Service) PreviewImage(ctx context.Context, userId uint, imageId string, spec *transforms.TransformSpec) (string, error) {
 	//1. compute hash
 	hash := utils.HashString(spec.String())
@@ -137,6 +152,11 @@ func (svc *Service) PreviewImage(ctx context.Context, userId uint, imageId strin
 	//perfect example for having a logger for logger.DEBUG
 	// fmt.Println("SPEC STRING:", spec.String())
 	// fmt.Println("HASH:", hash)
+
+	_, err := svc.checkImageOwnership(ctx, userId, imageId)
+	if err != nil {
+		return "", err
+	}
 
 	ok, err := svc.storageSvc.CheckObjectExistence(ctx, svc.processedBucket, key)
 	if ok {

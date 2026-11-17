@@ -51,7 +51,7 @@ func NewApp(cfg *config.Config) *App {
 	router := router.NewRouter(logger)
 	handlers := initHandlers(logger, db, s3, cfg)
 	api := api.New(logger, handlers)
-	api.InitMiddlewares(router)
+	api.InitMiddlewares(router, cfg)
 	api.InitRoutes(router, cfg)
 
 	return &App{
