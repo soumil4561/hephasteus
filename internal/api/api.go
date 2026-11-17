@@ -41,10 +41,10 @@ func (api *Api) InitRoutes(router *router.Router, cfg *config.Config) {
 }
 
 func initV1Routes(r *echo.Group, handlers *Handlers, cfg *config.Config) {
-	if cfg.AppEnv == "dev" || cfg.AppEnv == "local" || cfg.AppEnv == "devolpment" {
+	if cfg.AppEnv == "dev" || cfg.AppEnv == "local" || cfg.AppEnv == "development" {
 		initDevelopmentRoutes(r, handlers)
 	}
-	initPublicRoutes(r, handlers)
+	initPublicRoutes(r, handlers, getRateLimiter(cfg))
 	initProtectedRoutes(r, handlers, cfg)
 }
 
@@ -54,8 +54,8 @@ func initDevelopmentRoutes(r *echo.Group, handlers *Handlers) {
 
 }
 
-func initPublicRoutes(r *echo.Group, handlers *Handlers) {
-	auth.InitRoutes(r.Group("/auth"), handlers.AuthHandler)
+func initPublicRoutes(r *echo.Group, handlers *Handlers, rateLimiter echo.MiddlewareFunc) {
+	auth.InitRoutes(r.Group("/auth"), handlers.AuthHandler, rateLimiter)
 }
 
 func initProtectedRoutes(r *echo.Group, handlers *Handlers, cfg *config.Config) {
@@ -90,4 +90,19 @@ func (api *Api) InitMiddlewares(router *router.Router, cfg *config.Config) {
 	router.Echo.Validator = &utils.CustomValidator{Validator: validator.New()}
 	//5. Body Limit Middleware
 	router.RegisterMiddleware(middleware.BodyLimit(int64(cfg.ImageUploadSizeLimitMB)))
+	//6. Request ID Middleware
+	router.RegisterMiddleware(middleware.RequestID())
+}
+
+func getRateLimiter(cfg *config.Config) echo.MiddlewareFunc {
+	rateLimiterConfig := middleware.RateLimiterConfig{
+		Store: middleware.NewRateLimiterMemoryStore(float64(cfg.RateLimitRequestsPerSecond)),
+		IdentifierExtractor: func(c *echo.Context) (string, error) {
+			return c.RealIP(), nil
+		},
+		ErrorHandler: func(c *echo.Context, err error) error {
+			return echo.NewHTTPError(http.StatusTooManyRequests, "Too many requests. Please try again later.")
+		},
+	}
+	return middleware.RateLimiterWithConfig(rateLimiterConfig)
 }

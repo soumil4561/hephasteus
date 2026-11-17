@@ -22,4 +22,9 @@ var (
 		Code:       "INVALID_TOKEN",
 		Message:    "invalid token",
 	}
+	ErrGeneratingToken = &utils.AppError{
+		HTTPStatus: http.StatusInternalServerError,
+		Code:       "GENERATING_TOKEN",
+		Message:    "error generating token",
+	}
 )

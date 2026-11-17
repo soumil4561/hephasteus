@@ -10,12 +10,13 @@ import (
 )
 
 type S3Config struct {
-	Endpoint        string
-	Region          string
-	AccessKeyId     string
-	SecretAccessKey string
-	UploadBucket    string
-	ProcessedBucket string
+	Endpoint                     string
+	Region                       string
+	AccessKeyId                  string
+	SecretAccessKey              string
+	UploadBucket                 string
+	ProcessedBucket              string
+	UploadUrlExpiryTimeInSeconds uint
 }
 
 func NewS3Client(cfg S3Config) *s3.Client {

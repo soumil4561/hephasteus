@@ -91,7 +91,7 @@ func (t *Transformer) GenerateSpecFromEchoContext(c *echo.Context) *TransformSpe
 	}
 
 	if format := c.QueryParam("format"); format != "" {
-		quality := utils.GetIntQueryParam(c, "quality", 0)
+		quality := utils.GetIntQueryParam(c, "quality", 75)
 
 		spec.Format = &FormatSpec{
 			Format:  format,

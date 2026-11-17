@@ -63,6 +63,7 @@ func (h *Handler) UploadStatus(c *echo.Context) error {
 
 	err = h.service.UpdateImageUploadStatus(ctx, userId, payload.FileId, payload.Status)
 	if err != nil {
+		logger.Error("failed to update upload status", "error", err)
 		return err
 	}
 	return utils.NoContentResponse(c, http.StatusOK)
@@ -104,7 +105,7 @@ func (h *Handler) FetchUserImages(c *echo.Context) error {
 	if err != nil {
 		return err
 	}
-	return utils.JSONResponse(c, http.StatusOK, "successfully fetched user iamges", &FetchUserImagesResponse{
+	return utils.JSONResponse(c, http.StatusOK, "successfully fetched user images", &FetchUserImagesResponse{
 		Images: &images,
 	}, &utils.Metadata{
 		TotalItems:  int(totalRecords),
@@ -143,4 +144,39 @@ func (h *Handler) PreviewImage(c *echo.Context) error {
 		SignedUrl: url,
 	}, nil)
 
+}
+
+func (h *Handler) DeleteImage(c *echo.Context) error {
+	parentCtx := c.Request().Context()
+	ctx, cancel := context.WithTimeout(parentCtx, 10*time.Second)
+	defer cancel()
+
+	userId, err := utils.GetUserIdFromEchoContext(c, c.Echo().Logger)
+	if err != nil {
+		return err
+	}
+	imageId := c.Param("id")
+	err = h.service.DeleteImage(ctx, uint(userId), imageId)
+	if err != nil {
+		return err
+	}
+	return utils.JSONResponse(c, http.StatusOK, "successfully deleted image", nil, nil)
+}
+
+// returns ImageResponseDTO for the image
+func (h *Handler) GetImage(c *echo.Context) error {
+	parentCtx := c.Request().Context()
+	ctx, cancel := context.WithTimeout(parentCtx, 10*time.Second)
+	defer cancel()
+
+	userId, err := utils.GetUserIdFromEchoContext(c, c.Echo().Logger)
+	if err != nil {
+		return err
+	}
+	imageId := c.Param("id")
+	image, err := h.service.GetImage(ctx, uint(userId), imageId)
+	if err != nil {
+		return err
+	}
+	return utils.JSONResponse(c, http.StatusOK, "successfully fetched image", image, nil)
 }

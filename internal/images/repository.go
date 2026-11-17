@@ -19,7 +19,9 @@ func (repo *Repository) GetImage(ctx context.Context, imageId string) (Image, er
 }
 
 func (repo *Repository) GetUserImages(ctx context.Context, images *[]ImageMeta, userId int, limit, offset int) (int64, error) {
+	// 1. Fetch the paginated records
 	result := repo.db.
+		WithContext(ctx).
 		Model(&Image{}).
 		Select("id, key, created_at").
 		Where("user_id=? AND status=?", userId, "COMPLETED").
@@ -28,7 +30,23 @@ func (repo *Repository) GetUserImages(ctx context.Context, images *[]ImageMeta, 
 		Offset(offset).
 		Scan(images)
 
-	return result.RowsAffected, result.Error
+	if result.Error != nil {
+		return 0, result.Error
+	}
+
+	// 2. Fetch the total count of matching records for pagination metadata
+	var imageCount int64
+	countResult := repo.db.
+		WithContext(ctx).
+		Model(&Image{}).
+		Where("user_id=? AND status=?", userId, "COMPLETED").
+		Count(&imageCount)
+
+	if countResult.Error != nil {
+		return 0, countResult.Error
+	}
+
+	return imageCount, nil
 }
 
 func (repo *Repository) UploadImage(ctx context.Context, image *Image) error {

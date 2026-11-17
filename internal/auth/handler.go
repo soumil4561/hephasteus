@@ -85,11 +85,18 @@ func (h *Handler) RefreshToken(c *echo.Context) error {
 	ctx, cancel := context.WithTimeout(parentCtx, 5*time.Second)
 	defer cancel()
 
-	refreshToken, error := c.Cookie("refresh_token")
-	if error != nil {
-		return error
+	logger := c.Echo().Logger
+
+	refreshToken, err := c.Cookie("refresh_token")
+	if err != nil {
+		logger.Warn("no refresh token", "error", err)
+		return err
 	}
-	accessToken, error := h.service.RefreshToken(ctx, refreshToken.Value)
+	accessToken, err := h.service.RefreshToken(ctx, refreshToken.Value)
+	if err != nil {
+		logger.Warn("failed to refresh token", "error", err)
+		return err
+	}
 	return utils.JSONResponse(c, http.StatusOK, "access token regenerated", &LoginUserResponse{
 		AccessToken: accessToken,
 	}, nil)
@@ -99,7 +106,8 @@ func (h *Handler) LogoutUser(c *echo.Context) error {
 
 	c.SetCookie(&http.Cookie{
 		Name:    "refresh_token",
-		Expires: time.Now(),
+		Expires: time.Unix(0, 0),
+		MaxAge:  -1,
 	})
 
 	return utils.NoContentResponse(c, http.StatusOK)
