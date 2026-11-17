@@ -144,3 +144,38 @@ func (h *Handler) PreviewImage(c *echo.Context) error {
 	}, nil)
 
 }
+
+func (h *Handler) DeleteImage(c *echo.Context) error {
+	parentCtx := c.Request().Context()
+	ctx, cancel := context.WithTimeout(parentCtx, 10*time.Second)
+	defer cancel()
+
+	userId, err := utils.GetUserIdFromEchoContext(c, c.Echo().Logger)
+	if err != nil {
+		return err
+	}
+	imageId := c.Param("id")
+	err = h.service.DeleteImage(ctx, uint(userId), imageId)
+	if err != nil {
+		return err
+	}
+	return utils.JSONResponse(c, http.StatusOK, "successfully deleted image", nil, nil)
+}
+
+// returns ImageResponseDTO for the image
+func (h *Handler) GetImage(c *echo.Context) error {
+	parentCtx := c.Request().Context()
+	ctx, cancel := context.WithTimeout(parentCtx, 10*time.Second)
+	defer cancel()
+
+	userId, err := utils.GetUserIdFromEchoContext(c, c.Echo().Logger)
+	if err != nil {
+		return err
+	}
+	imageId := c.Param("id")
+	image, err := h.service.GetImage(ctx, uint(userId), imageId)
+	if err != nil {
+		return err
+	}
+	return utils.JSONResponse(c, http.StatusOK, "successfully fetched image", image, nil)
+}

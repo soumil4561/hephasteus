@@ -2,6 +2,7 @@ package user
 
 import (
 	"context"
+	"time"
 
 	"gorm.io/gorm"
 )
@@ -26,4 +27,9 @@ func (repo *Repository) GetUserByUsername(ctx context.Context, username string) 
 func (repo *Repository) GetUsers(ctx context.Context, users *[]User, limit, offset int) error {
 	result := repo.db.Select("id", "username", "email").Find(users)
 	return result.Error
+}
+
+func (repo *Repository) UpdateLastLogin(ctx context.Context, id uint, lastLoginAt time.Time) error {
+	_, err := gorm.G[User](repo.db).Where("id = ?", id).Updates(ctx, User{LastLoginAt: lastLoginAt})
+	return err
 }

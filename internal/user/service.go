@@ -2,6 +2,7 @@ package user
 
 import (
 	"context"
+	"time"
 )
 
 type Service struct {
@@ -23,10 +24,10 @@ func (svc *Service) FindUserByUsername(ctx context.Context, username string) (*U
 func (svc *Service) CreateUser(ctx context.Context, username, email, password string) (*User, error) {
 	//1. pass user to repo
 	user := User{
-		Username:      username,
-		Email:         email,
-		Password_hash: password,
-		Is_active:     true,
+		Username:     username,
+		Email:        email,
+		PasswordHash: password,
+		IsActive:     true,
 	}
 	svc.repository.CreateUser(ctx, &user)
 	//3. return success
@@ -40,4 +41,8 @@ func (svc *Service) GetUsers(ctx context.Context) (*[]User, error) {
 		return nil, err
 	}
 	return &users, nil
+}
+
+func (svc *Service) UpdateLastLogin(ctx context.Context, id uint) error {
+	return svc.repository.UpdateLastLogin(ctx, id, time.Now())
 }

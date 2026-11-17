@@ -201,3 +201,27 @@ func (svc *Service) PreviewImage(ctx context.Context, userId uint, imageId strin
 	//7. generate the presign url
 	return svc.storageSvc.GetDownloadURL(ctx, svc.processedBucket, key)
 }
+
+func (svc *Service) DeleteImage(ctx context.Context, userId uint, imageId string) error {
+	_, err := svc.checkImageOwnership(ctx, userId, imageId)
+	if err != nil {
+		return err
+	}
+	return svc.repository.DeleteImage(ctx, imageId)
+}
+
+func (svc *Service) GetImage(ctx context.Context, userId uint, imageId string) (*ImageResponseDTO, error) {
+	img, err := svc.checkImageOwnership(ctx, userId, imageId)
+	if err != nil {
+		return nil, err
+	}
+	url, err := svc.storageSvc.GetDownloadURL(ctx, svc.uploadBucket, img.Key)
+	if err != nil {
+		return nil, err
+	}
+	return &ImageResponseDTO{
+		Id:        img.Id,
+		URL:       url,
+		CreatedAt: img.CreatedAt,
+	}, nil
+}

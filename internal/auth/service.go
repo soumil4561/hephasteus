@@ -52,12 +52,15 @@ func (svc *Service) LoginUser(ctx context.Context, username, password string) (s
 		return "", "", ErrInvalidUserOrPassword
 	}
 	//2. compare password
-	if !utils.VerifyPassword(password, userRsc.Password_hash) {
+	if !utils.VerifyPassword(password, userRsc.PasswordHash) {
 
 		return "", "", ErrInvalidUserOrPassword
 	}
 	accessToken, err := svc.tokenMgr.Generate(ACCESS, strconv.FormatUint(uint64(userRsc.Id), 10))
 	refreshToken, err := svc.tokenMgr.Generate(REFRESH, strconv.FormatUint(uint64(userRsc.Id), 10))
+
+	// 3. update the last_login_at in the db
+	svc.userSvc.UpdateLastLogin(ctx, userRsc.Id)
 
 	return accessToken, refreshToken, err
 }
