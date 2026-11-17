@@ -34,11 +34,16 @@ func NewApp(cfg *config.Config) *App {
 	})
 
 	db, err := database.NewPostgres(database.PostgresConfig{
-		Host:     cfg.DB.Host,
-		Port:     cfg.DB.Port,
-		Username: cfg.DB.User,
-		Password: cfg.DB.Password,
-		Database: cfg.DB.Name,
+		Host:                 cfg.DB.Host,
+		Port:                 cfg.DB.Port,
+		Username:             cfg.DB.User,
+		Password:             cfg.DB.Password,
+		Database:             cfg.DB.Name,
+		SSLMode:              cfg.DB.SSLMode,
+		MaxOpenConns:         cfg.DB.MaxOpenConns,
+		MaxIdleConns:         cfg.DB.MaxIdleConns,
+		ConnMaxLifetimeInSec: cfg.DB.ConnMaxLifetimeInSec,
+		ConnMaxIdleTimeInSec: cfg.DB.ConnMaxIdleTimeInSec,
 	})
 
 	if err != nil {

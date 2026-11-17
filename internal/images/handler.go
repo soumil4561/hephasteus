@@ -105,7 +105,7 @@ func (h *Handler) FetchUserImages(c *echo.Context) error {
 	if err != nil {
 		return err
 	}
-	return utils.JSONResponse(c, http.StatusOK, "successfully fetched user iamges", &FetchUserImagesResponse{
+	return utils.JSONResponse(c, http.StatusOK, "successfully fetched user images", &FetchUserImagesResponse{
 		Images: &images,
 	}, &utils.Metadata{
 		TotalItems:  int(totalRecords),
