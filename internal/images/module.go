@@ -9,9 +9,9 @@ import (
 	"gorm.io/gorm"
 )
 
-func Init(logger *slog.Logger, db *gorm.DB, transformer *transforms.Transformer, storageSvc storage.ObjectStorage, uploadBucket, processedBucket string) *Handler {
+func Init(logger *slog.Logger, db *gorm.DB, transformer *transforms.Transformer, storageSvc storage.ObjectStorage, uploadBucket, processedBucket string, processedImageCacheExpiryInSeconds uint, uploadUrlExpiryTimeInSeconds uint) *Handler {
 	repo := NewRepository(db)
-	svc := NewService(uploadBucket, processedBucket, repo, storageSvc, transformer)
+	svc := NewService(uploadBucket, processedBucket, repo, storageSvc, transformer, logger, processedImageCacheExpiryInSeconds, uploadUrlExpiryTimeInSeconds)
 	return NewHandler(svc, transformer)
 }
 

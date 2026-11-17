@@ -20,14 +20,14 @@ The compositor will then pass the bundled handler to echo routes for registering
 func Init(logger *slog.Logger, db *gorm.DB, userSvc *user.Service, cfg TokenManagerConfig) *Handler {
 	tokenMgr := NewTokenManager(cfg)
 	repo := NewRepository(db)
-	service := NewService(repo, tokenMgr, userSvc)
+	service := NewService(repo, tokenMgr, userSvc, logger)
 	handler := NewHandler(service)
 	return handler
 }
 
-func InitRoutes(r *echo.Group, h *Handler) {
-	r.POST("/register", h.Register)
-	r.POST("/login", h.Login)
-	r.GET("/refresh", h.RefreshToken)
-	r.POST("/logout", h.LogoutUser)
+func InitRoutes(r *echo.Group, h *Handler, rateLimiter echo.MiddlewareFunc) {
+	r.POST("/register", h.Register, rateLimiter)
+	r.POST("/login", h.Login, rateLimiter)
+	r.GET("/refresh", h.RefreshToken, rateLimiter)
+	r.POST("/logout", h.LogoutUser, rateLimiter)
 }

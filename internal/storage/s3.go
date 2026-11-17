@@ -26,21 +26,22 @@ func NewS3Storage(client *s3.Client, logger *slog.Logger) *S3Storage {
 	}
 }
 
-func (s *S3Storage) GetUploadURL(ctx context.Context, bucket, key string) (string, error) {
+func (s *S3Storage) GetUploadURL(ctx context.Context, bucket, key string, uploadUrlExpiryTime time.Duration) (string, error) {
 	req, err := s.presignClient.PresignPutObject(ctx, &s3.PutObjectInput{
-		Bucket: aws.String(bucket),
-		Key:    aws.String(key),
+		Bucket:  aws.String(bucket),
+		Key:     aws.String(key),
+		Expires: aws.Time(time.Now().Add(uploadUrlExpiryTime)),
 	})
 	return req.URL, err
 }
 
-func (s *S3Storage) PutObject(ctx context.Context, bucket, key string, body io.Reader, expires *time.Time) error {
+func (s *S3Storage) PutObject(ctx context.Context, bucket, key string, body io.Reader, contentType string, expires *time.Time) error {
 	_, err := s.client.PutObject(ctx, &s3.PutObjectInput{
 		Bucket:      aws.String(bucket),
 		Key:         aws.String(key),
 		Body:        body,
 		Expires:     expires,
-		ContentType: aws.String("image/png"),
+		ContentType: aws.String(contentType),
 	})
 	return err
 }
@@ -76,7 +77,7 @@ func (s *S3Storage) GetObject(ctx context.Context, bucket, key string) (io.Reade
 		Key:    aws.String(key),
 	})
 	if err != nil {
-		s.logger.Error("GetObject failed:", err)
+		s.logger.Error("GetObject failed:", slog.String("key", key), slog.Any("error", err))
 		return nil, err
 	}
 

@@ -63,6 +63,7 @@ func (h *Handler) UploadStatus(c *echo.Context) error {
 
 	err = h.service.UpdateImageUploadStatus(ctx, userId, payload.FileId, payload.Status)
 	if err != nil {
+		logger.Error("failed to update upload status", "error", err)
 		return err
 	}
 	return utils.NoContentResponse(c, http.StatusOK)

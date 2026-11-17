@@ -28,11 +28,13 @@ func LoadWorkerConfig() *WorkerConfig {
 }
 
 type Config struct {
-	AppEnv                 string
-	Port                   string
-	LogLevel               string
-	CorsAllowedOrigins     []string
-	ImageUploadSizeLimitMB uint
+	AppEnv                             string
+	Port                               string
+	LogLevel                           string
+	CorsAllowedOrigins                 []string
+	ImageUploadSizeLimitMB             uint
+	ProcessedImageCacheExpiryInSeconds uint
+	RateLimitRequestsPerSecond         uint
 
 	DB struct {
 		Host     string
@@ -78,6 +80,7 @@ func Load() *Config {
 	cfg.S3.Region = getEnv("S3_REGION", "us-east-1")
 	cfg.S3.UploadBucket = getEnv("S3_UPLOAD_BUCKET", "uploads")
 	cfg.S3.ProcessedBucket = getEnv("S3_PROCESSED_BUCKET", "processed")
+	cfg.S3.UploadUrlExpiryTimeInSeconds = getEnvAsUint("S3_UPLOAD_URL_EXPIRY_TIME_IN_SECONDS", 60*15)
 
 	originsStr := getEnv("CORS_ALLOWED_ORIGINS", "")
 	if originsStr != "" {
@@ -85,6 +88,8 @@ func Load() *Config {
 	}
 
 	cfg.ImageUploadSizeLimitMB = getEnvAsUint("IMAGE_UPLOAD_SIZE_LIMIT_MB", 10)
+
+	cfg.ProcessedImageCacheExpiryInSeconds = getEnvAsUint("PROCESSED_IMAGE_CACHE_EXPIRY_IN_SECONDS", 60*60*24)
 
 	return cfg
 }

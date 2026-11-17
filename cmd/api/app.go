@@ -83,7 +83,7 @@ func initHandlers(logger *slog.Logger, db *gorm.DB, s3 *s3.Client, config *confi
 		AccessExpiry:  config.JWT.AccessExpiryInMinutes,
 		RefreshExpiry: config.JWT.RefreshExpiryInDays,
 	})
-	imageHandler := images.Init(logger, db, transformer, StorageSvc, config.S3.UploadBucket, config.S3.ProcessedBucket)
+	imageHandler := images.Init(logger, db, transformer, StorageSvc, config.S3.UploadBucket, config.S3.ProcessedBucket, config.ProcessedImageCacheExpiryInSeconds, config.S3.UploadUrlExpiryTimeInSeconds)
 
 	return &api.Handlers{
 		UserHandler:  userHandler,
