@@ -17,16 +17,17 @@ The module.go will be the wiring coefficient for any file, it will give the depe
 The Wire HTTP function initalizes the repository, services and handlers, bundles everything and gives to the compostion root
 The compositor will then pass the bundled handler to echo routes for registering for each route group
 */
-func Init(logger *slog.Logger, db *gorm.DB, userSvc *user.Service, cfg TokenManagerConfig) (*Handler, *Service) {
+func Init(logger *slog.Logger, db *gorm.DB, userSvc *user.Service, cfg TokenManagerConfig) *Handler {
 	tokenMgr := NewTokenManager(cfg)
 	repo := NewRepository(db)
 	service := NewService(repo, tokenMgr, userSvc)
 	handler := NewHandler(service)
-	return handler, service
+	return handler
 }
 
 func InitRoutes(r *echo.Group, h *Handler) {
 	r.POST("/register", h.Register)
 	r.POST("/login", h.Login)
 	r.GET("/refresh", h.RefreshToken)
+	r.POST("/logout", h.LogoutUser)
 }

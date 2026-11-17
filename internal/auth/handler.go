@@ -2,9 +2,7 @@ package auth
 
 import (
 	"context"
-	"encoding/json"
 	"hephaestus/internal/utils"
-	"log/slog"
 	"net/http"
 	"time"
 
@@ -97,12 +95,12 @@ func (h *Handler) RefreshToken(c *echo.Context) error {
 	}, nil)
 }
 
-func GetJSONRawBody(c *echo.Context, logger *slog.Logger) map[string]interface{} {
-	jsonBody := make(map[string]interface{})
-	err := json.NewDecoder(c.Request().Body).Decode(&jsonBody)
-	if err != nil {
-		logger.Error("empty json body")
-		return nil
-	}
-	return jsonBody
+func (h *Handler) LogoutUser(c *echo.Context) error {
+
+	c.SetCookie(&http.Cookie{
+		Name:    "refresh_token",
+		Expires: time.Now(),
+	})
+
+	return utils.NoContentResponse(c, http.StatusOK)
 }

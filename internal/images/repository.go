@@ -3,45 +3,44 @@ package images
 import (
 	"context"
 
-	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"gorm.io/gorm"
 )
 
 type Repository struct {
-	db     *gorm.DB
-	s3     *s3.Client
-	bucket string
+	db *gorm.DB
 }
 
-func NewRepository(db *gorm.DB, s3 *s3.Client, bucket string) *Repository {
-	return &Repository{db: db, s3: s3, bucket: bucket}
+func NewRepository(db *gorm.DB) *Repository {
+	return &Repository{db: db}
 }
 
-func (repo *Repository) GetImage(ctx context.Context, imageId int) (Image, error) {
+func (repo *Repository) GetImage(ctx context.Context, imageId string) (Image, error) {
 	return gorm.G[Image](repo.db).Where("id=?", imageId).First(ctx)
 }
 
-func (repo *Repository) GetUserImages(ctx context.Context, userId int, images *[]Image) error {
-	result := repo.db.Select("id", "url", "created_at").Find(images)
-	return result.Error
+func (repo *Repository) GetUserImages(ctx context.Context, images *[]ImageMeta, userId int, limit, offset int) (int64, error) {
+	result := repo.db.
+		Model(&Image{}).
+		Select("id, key, created_at").
+		Where("user_id=? AND status=?", userId, "COMPLETED").
+		Order("created_at desc").
+		Limit(limit).
+		Offset(offset).
+		Scan(images)
+
+	return result.RowsAffected, result.Error
 }
 
 func (repo *Repository) UploadImage(ctx context.Context, image *Image) error {
 	return gorm.G[Image](repo.db).Create(ctx, image)
 }
 
-func (repo *Repository) DeleteImage(ctx context.Context, imageId int) error {
+func (repo *Repository) DeleteImage(ctx context.Context, imageId string) error {
 	_, err := gorm.G[Image](repo.db).Where("id=?", imageId).Delete(ctx)
 	return err
 }
 
-func (repo *Repository) GetSignedUrl(ctx context.Context, key string) (string, error) {
-	presignClient := s3.NewPresignClient(repo.s3)
-	req, err := presignClient.PresignPutObject(ctx, &s3.PutObjectInput{
-		Bucket:      aws.String(repo.bucket),
-		Key:         aws.String(key),
-		ContentType: aws.String("image/jpeg"),
-	})
-	return req.URL, err
+func (repo *Repository) UpdateImage(ctx context.Context, imageId string, image Image) error {
+	_, err := gorm.G[Image](repo.db).Where("id=?", imageId).Updates(ctx, image)
+	return err
 }

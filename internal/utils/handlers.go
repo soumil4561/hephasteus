@@ -2,7 +2,9 @@ package utils
 
 import (
 	"encoding/json"
+	"errors"
 	"log/slog"
+	"strconv"
 
 	"github.com/labstack/echo/v5"
 )
@@ -21,7 +23,16 @@ func GetUserIdFromEchoContext(c *echo.Context, logger *slog.Logger) (int, error)
 	userID, ok := c.Get("userID").(int)
 	if !ok {
 		logger.Error("error getting user id from context post jwt claim resolution")
-		return userID, &AppError{}
+		return 0, errors.New("error resolving user id from token")
 	}
 	return userID, nil
+}
+
+func GetIntQueryParam(c *echo.Context, key string, fallback int) int {
+	valStr := c.QueryParamOr(key, strconv.Itoa(fallback))
+	val, err := strconv.Atoi(valStr)
+	if err != nil || val < 1 {
+		return fallback
+	}
+	return val
 }

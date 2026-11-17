@@ -49,12 +49,12 @@ func (svc *Service) LoginUser(ctx context.Context, username, password string) (s
 	//1. get/find user
 	userRsc, err := svc.userSvc.FindUserByUsername(ctx, username)
 	if err != nil {
-		return "", "", user.ErrUserNotFound
+		return "", "", ErrInvalidUserOrPassword
 	}
 	//2. compare password
 	if !utils.VerifyPassword(password, userRsc.Password_hash) {
 
-		return "", "", ErrInvalidPassword
+		return "", "", ErrInvalidUserOrPassword
 	}
 	accessToken, err := svc.tokenMgr.Generate(ACCESS, strconv.FormatUint(uint64(userRsc.Id), 10))
 	refreshToken, err := svc.tokenMgr.Generate(REFRESH, strconv.FormatUint(uint64(userRsc.Id), 10))
