@@ -101,6 +101,8 @@ func Load() *Config {
 
 	cfg.ProcessedImageCacheExpiryInSeconds = getEnvAsUint("PROCESSED_IMAGE_CACHE_EXPIRY_IN_SECONDS", 60*60*24)
 
+	cfg.RateLimitRequestsPerSecond = getEnvAsUint("RATE_LIMIT_REQUESTS_PER_SECOND", 10)
+
 	return cfg
 }
 

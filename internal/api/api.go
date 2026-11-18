@@ -89,7 +89,7 @@ func (api *Api) InitMiddlewares(router *router.Router, cfg *config.Config) {
 	//4. validator
 	router.Echo.Validator = &utils.CustomValidator{Validator: validator.New()}
 	//5. Body Limit Middleware
-	router.RegisterMiddleware(middleware.BodyLimit(int64(cfg.ImageUploadSizeLimitMB)))
+	router.RegisterMiddleware(middleware.BodyLimit(int64(cfg.ImageUploadSizeLimitMB) * 1024 * 1024))
 	//6. Request ID Middleware
 	router.RegisterMiddleware(middleware.RequestID())
 }

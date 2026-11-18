@@ -13,6 +13,8 @@ import (
 	"strings"
 
 	"github.com/labstack/echo/v5"
+
+	_ "golang.org/x/image/webp"
 )
 
 type TransformSpec struct {

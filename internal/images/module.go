@@ -21,6 +21,6 @@ func InitRoutes(r *echo.Group, h *Handler) {
 	r.GET("/signed-url", h.GetSignedUrlForUpload)
 	r.PUT("/upload", h.UploadImage)
 	r.POST("/upload/status", h.UploadStatus)
-	r.DELETE("/:imageId", h.DeleteImage)
-	r.GET("/:imageId", h.GetImage)
+	r.DELETE("/:id", h.DeleteImage)
+	r.GET("/:id", h.GetImage)
 }
