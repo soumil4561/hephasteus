@@ -1,80 +1,79 @@
 package auth
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
-)
-
-type TokenType int
-
-const (
-	ACCESS TokenType = iota
-	REFRESH
 )
 
 type TokenManagerConfig struct {
 	AccessSecret  string
 	RefreshSecret string
 	Issuer        string
-	AccessExpiry  uint
-	RefreshExpiry uint
+	AccessExpiry  uint // in minutes
+	RefreshExpiry uint // in days
 }
 
 type TokenManager struct {
-	TokenManagerConfig
+	config TokenManagerConfig
 }
 
 func NewTokenManager(config TokenManagerConfig) *TokenManager {
 	return &TokenManager{
-		TokenManagerConfig: config,
+		config: config,
 	}
 }
 
-func (mgr *TokenManager) Generate(tokenType TokenType, userId string) (string, error) {
-	var secret string
-	var expiry time.Duration
-	switch tokenType {
-	case ACCESS:
-		secret = mgr.AccessSecret
-		expiry = time.Duration(mgr.AccessExpiry) * time.Minute
-	case REFRESH:
-		secret = mgr.RefreshSecret
-		expiry = time.Duration(mgr.RefreshExpiry) * time.Hour * 24
-	}
+func (mgr *TokenManager) HashToken(token string) string {
+	hash := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(hash[:])
+}
 
+// GenerateAccessToken creates a short-lived access token
+func (mgr *TokenManager) GenerateAccessToken(userId string) (string, error) {
+	expiry := time.Duration(mgr.config.AccessExpiry) * time.Minute
+	return mgr.generateToken(userId, mgr.config.AccessSecret, expiry)
+}
+
+// GenerateRefreshToken creates a long-lived refresh token
+func (mgr *TokenManager) GenerateRefreshToken(userId string) (string, error) {
+	expiry := time.Duration(mgr.config.RefreshExpiry) * time.Hour * 24
+	return mgr.generateToken(userId, mgr.config.RefreshSecret, expiry)
+}
+
+// Internal helper to avoid code duplication when signing tokens
+func (mgr *TokenManager) generateToken(userId string, secret string, expiry time.Duration) (string, error) {
 	claims := jwt.RegisteredClaims{
 		Subject:   userId,
-		Issuer:    mgr.Issuer,
+		Issuer:    mgr.config.Issuer,
 		ExpiresAt: jwt.NewNumericDate(time.Now().Add(expiry)),
+		IssuedAt:  jwt.NewNumericDate(time.Now()),
 	}
 
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-
 	return token.SignedString([]byte(secret))
 }
 
-func (mgr *TokenManager) RefreshToken(refreshToken string) (string, error) {
+// ValidateRefreshToken parses and verifies the signature and expiration of a refresh token
+func (mgr *TokenManager) ValidateRefreshToken(refreshToken string) (*jwt.RegisteredClaims, error) {
 	token, err := jwt.ParseWithClaims(refreshToken, &jwt.RegisteredClaims{}, func(t *jwt.Token) (interface{}, error) {
-		return []byte(mgr.RefreshSecret), nil
+		// Ensure the signing method is HMAC (prevents algorithm downgrade attacks)
+		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
+			return nil, ErrInvalidToken
+		}
+		return []byte(mgr.config.RefreshSecret), nil
 	})
+
 	if err != nil || !token.Valid {
-		return "", ErrInvalidToken
+		return nil, ErrInvalidToken
 	}
 
-	userId, err := token.Claims.GetSubject()
-	if err != nil {
-		return "", err
-	}
-	expiry := time.Duration(mgr.AccessExpiry) * time.Minute
-
-	claims := jwt.RegisteredClaims{
-		Subject:   userId,
-		Issuer:    mgr.Issuer,
-		ExpiresAt: jwt.NewNumericDate(time.Now().Add(expiry)),
+	claims, ok := token.Claims.(*jwt.RegisteredClaims)
+	if !ok {
+		return nil, ErrInvalidToken
 	}
 
-	accessToken := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-
-	return accessToken.SignedString([]byte(mgr.AccessSecret))
+	return claims, nil
 }

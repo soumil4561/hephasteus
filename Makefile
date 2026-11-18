@@ -9,6 +9,7 @@ DOCKER_COMPOSE_FILE=docker-compose.yml
 DOCKER_COMPOSE_CMD = docker compose -f $(DOCKER_COMPOSE_FILE)
 
 DATABASE_URL?=postgres://hephaestus_rw_user:hephaestus@localhost:5432/hephaestus?sslmode=disable
+DOCKER_MIGRATE_RUN = docker run --rm -v $(shell pwd)/db/migrations:/migrations --network host migrate/migrate -path=/migrations -database "$(DATABASE_URL)"
 
 #==========Setup=========
 .PHONY: install-air
@@ -117,23 +118,30 @@ docker-clean: docker-stop docker-rm
 .PHONY: create-migration
 create-migration:
 	@read -p "Enter migration name: " name; \
-	migrate create -ext sql -dir db/migrations $$name
-# 	$(DOCKER_COMPOSE_CMD) run --rm migration create -ext sql -dir db/migrations $$name
+	docker run --rm --user $(shell id -u):$(shell id -g) -v $(shell pwd)/db/migrations:/migrations migrate/migrate create -ext sql -dir /migrations $$name
 
 .PHONY: apply-migration
 apply-migration:
-	migrate -path db/migrations -database "$(DATABASE_URL)" up
+	$(DOCKER_MIGRATE_RUN) up
 
 .PHONY: rollback-migration
 rollback-migration:
-	migrate -path db/migrations -database "$(DATABASE_URL)" down
+	$(DOCKER_MIGRATE_RUN) down 1
 
 .PHONY: force-migration
 force-migration:
 	@read -p "Enter version to force: " version; \
-	migrate -path db/migrations -database "$(DATABASE_URL)" force $$version
+	$(DOCKER_MIGRATE_RUN) force $$version
 
 #=========Compose Infra===========
 .PHONY: compose-up
 compose-up:
 	$(DOCKER_COMPOSE_CMD) up -d
+
+.PHONY: migrate-up-docker
+migrate-up-docker:
+	$(DOCKER_COMPOSE_CMD) up migrations
+
+.PHONY: compose-down
+compose-down:
+	$(DOCKER_COMPOSE_CMD) down

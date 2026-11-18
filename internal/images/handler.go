@@ -53,7 +53,15 @@ func (h *Handler) UploadStatus(c *echo.Context) error {
 
 	if err := c.Validate(payload); err != nil {
 		logger.Warn("validation failed", "error", err)
-		return utils.ErrorResponse(c, http.StatusUnprocessableEntity, "INVALID_PAYLOAD", err.Error())
+
+		if valErr, ok := err.(*utils.ValidationError); ok {
+			return c.JSON(http.StatusUnprocessableEntity, map[string]any{
+				"code":    "INVALID_PAYLOAD",
+				"message": "Validation failed",
+				"errors":  valErr.Errors,
+			})
+		}
+		return utils.ErrorResponse(c, http.StatusBadRequest, "BAD_REQUEST", err.Error())
 	}
 
 	userId, err := utils.GetUserIdFromEchoContext(c, c.Echo().Logger)

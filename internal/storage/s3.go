@@ -87,3 +87,11 @@ func (s *S3Storage) GetObject(ctx context.Context, bucket, key string) (io.Reade
 
 	return object.Body, nil
 }
+
+func (s *S3Storage) DeleteObject(ctx context.Context, bucket, key string) error {
+	_, err := s.client.DeleteObject(ctx, &s3.DeleteObjectInput{
+		Bucket: aws.String(bucket),
+		Key:    aws.String(key),
+	})
+	return err
+}

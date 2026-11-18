@@ -12,4 +12,5 @@ type ObjectStorage interface {
 	GetObject(ctx context.Context, bucket, key string) (io.Reader, error)
 	GetDownloadURL(ctx context.Context, bucket, key string) (string, error)
 	CheckObjectExistence(ctx context.Context, bucket, key string) (bool, error)
+	DeleteObject(ctx context.Context, bucket, key string) error
 }

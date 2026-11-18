@@ -49,7 +49,7 @@ func NewService(uploadBucket, processedBucket string, repo *Repository, storageS
 func (svc *Service) GetSignedUrl(ctx context.Context, userId int) (string, string, error) {
 	fileId := uuid.New()
 	key := fmt.Sprintf("%v/%v", userId, fileId.String())
-	url, err := svc.storageSvc.GetUploadURL(ctx, svc.uploadBucket, key, time.Duration(svc.uploadUrlExpiryTimeInSeconds))
+	url, err := svc.storageSvc.GetUploadURL(ctx, svc.uploadBucket, key, time.Duration(svc.uploadUrlExpiryTimeInSeconds)*time.Second)
 	if err != nil {
 		svc.logger.Error("Error getting signed url", slog.Any("error", err))
 		return fileId.String(), "", ErrUploadingImage
@@ -212,7 +212,7 @@ func (svc *Service) PreviewImage(ctx context.Context, userId uint, imageId strin
 	})
 
 	contentType := fmt.Sprintf("image/%s", specFormat)
-	expiry := time.Now().Add(time.Duration(svc.processedImageCacheExpiryInSeconds))
+	expiry := time.Now().Add(time.Duration(svc.processedImageCacheExpiryInSeconds) * time.Second)
 	err = svc.storageSvc.PutObject(ctx, svc.processedBucket, key, body, contentType, &expiry)
 	if err != nil {
 		svc.logger.Error("Error putting image", slog.Any("error", err))
@@ -224,6 +224,12 @@ func (svc *Service) PreviewImage(ctx context.Context, userId uint, imageId strin
 
 func (svc *Service) DeleteImage(ctx context.Context, userId uint, imageId string) error {
 	_, err := svc.checkImageOwnership(ctx, userId, imageId)
+	if err != nil {
+		return err
+	}
+	//remove the s3 obj then remove from db, return early if first fails
+	originalKey := fmt.Sprintf("%v/%v", userId, imageId)
+	err = svc.storageSvc.DeleteObject(ctx, svc.uploadBucket, originalKey)
 	if err != nil {
 		return err
 	}

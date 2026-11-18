@@ -14,7 +14,6 @@ import (
 	"github.com/go-playground/validator/v10"
 	"github.com/labstack/echo/v5"
 	"github.com/labstack/echo/v5/middleware"
-	echoSwagger "github.com/swaggo/echo-swagger/v2"
 )
 
 type Handlers struct {
@@ -41,17 +40,8 @@ func (api *Api) InitRoutes(router *router.Router, cfg *config.Config) {
 }
 
 func initV1Routes(r *echo.Group, handlers *Handlers, cfg *config.Config) {
-	if cfg.AppEnv == "dev" || cfg.AppEnv == "local" || cfg.AppEnv == "development" {
-		initDevelopmentRoutes(r, handlers)
-	}
 	initPublicRoutes(r, handlers, getRateLimiter(cfg))
 	initProtectedRoutes(r, handlers, cfg)
-}
-
-func initDevelopmentRoutes(r *echo.Group, handlers *Handlers) {
-	r.GET("/swagger/*", echoSwagger.WrapHandler)
-	user.InitRoutes(r.Group("/user"), handlers.UserHandler)
-
 }
 
 func initPublicRoutes(r *echo.Group, handlers *Handlers, rateLimiter echo.MiddlewareFunc) {
@@ -89,7 +79,7 @@ func (api *Api) InitMiddlewares(router *router.Router, cfg *config.Config) {
 	//4. validator
 	router.Echo.Validator = &utils.CustomValidator{Validator: validator.New()}
 	//5. Body Limit Middleware
-	router.RegisterMiddleware(middleware.BodyLimit(int64(cfg.ImageUploadSizeLimitMB)))
+	router.RegisterMiddleware(middleware.BodyLimit(int64(cfg.ImageUploadSizeLimitMB) * 1024 * 1024))
 	//6. Request ID Middleware
 	router.RegisterMiddleware(middleware.RequestID())
 }
