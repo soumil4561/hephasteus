@@ -10,11 +10,12 @@ import (
 )
 
 type Handler struct {
-	service *Service
+	refreshTokenExpiryInDays uint
+	service                  *Service
 }
 
-func NewHandler(service *Service) *Handler {
-	return &Handler{service: service}
+func NewHandler(service *Service, refreshTokenExpiryInDays uint) *Handler {
+	return &Handler{service: service, refreshTokenExpiryInDays: refreshTokenExpiryInDays}
 }
 
 func (h *Handler) Register(c *echo.Context) error {
@@ -63,7 +64,7 @@ func (h *Handler) Login(c *echo.Context) error {
 		return utils.ErrorResponse(c, http.StatusUnprocessableEntity, "INVALID_PAYLOAD", err.Error())
 	}
 
-	accessToken, refreshToken, err := h.service.LoginUser(ctx, payload.Username, payload.Password)
+	accessToken, refreshToken, expiresAt, err := h.service.LoginUser(ctx, payload.Username, payload.Password)
 	if err != nil {
 		return err
 	}
@@ -72,7 +73,7 @@ func (h *Handler) Login(c *echo.Context) error {
 		Value:    refreshToken,
 		HttpOnly: true,
 		Secure:   true,
-		MaxAge:   7 * 24 * 60 * 60,
+		MaxAge:   int(time.Until(expiresAt).Seconds()),
 	})
 
 	return utils.JSONResponse(c, http.StatusOK, "login successful", &LoginUserResponse{
@@ -92,7 +93,14 @@ func (h *Handler) RefreshToken(c *echo.Context) error {
 		logger.Warn("no refresh token", "error", err)
 		return err
 	}
-	accessToken, err := h.service.RefreshToken(ctx, refreshToken.Value)
+	accessToken, newRefreshToken, expiresAt, err := h.service.RefreshToken(ctx, refreshToken.Value)
+	c.SetCookie(&http.Cookie{
+		Name:     "refresh_token",
+		Value:    newRefreshToken,
+		HttpOnly: true,
+		Secure:   true,
+		MaxAge:   int(time.Until(expiresAt).Seconds()),
+	})
 	if err != nil {
 		logger.Warn("failed to refresh token", "error", err)
 		return err
@@ -103,6 +111,19 @@ func (h *Handler) RefreshToken(c *echo.Context) error {
 }
 
 func (h *Handler) LogoutUser(c *echo.Context) error {
+	parentCtx := c.Request().Context()
+	ctx, cancel := context.WithTimeout(parentCtx, 5*time.Second)
+	defer cancel()
+
+	reqRefreshToken, err := c.Cookie("refresh_token")
+	if err != nil {
+		return utils.ErrorResponse(c, http.StatusBadRequest, "INVALID_PAYLOAD", err.Error())
+	}
+
+	err = h.service.LogoutUser(ctx, reqRefreshToken.Value)
+	if err != nil {
+		return err
+	}
 
 	c.SetCookie(&http.Cookie{
 		Name:    "refresh_token",

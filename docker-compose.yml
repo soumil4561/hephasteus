@@ -8,7 +8,12 @@ services:
     ports:
       - "5432:5432"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hephaestus_rw_user -d hephaestus"]
+      interval: 3s
+      timeout: 3s
+      retries: 5
 
   minio:
     build: local-infra/minio/
@@ -22,6 +27,18 @@ services:
       MINIO_ENDPOINT: http://localhost:9000
     volumes:
       - minio_data:/data
+
+  migrations:
+    build:
+      context: .
+      dockerfile: Dockerfile.migration
+    command:
+      - -path=/app/db/migrations
+      - -database=postgres://hephaestus_rw_user:hephaestus@postgres:5432/hephaestus?sslmode=disable
+      - up
+    depends_on:
+      postgres:
+        condition: service_healthy
 
 volumes:
   postgres_data:

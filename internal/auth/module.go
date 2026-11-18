@@ -20,8 +20,8 @@ The compositor will then pass the bundled handler to echo routes for registering
 func Init(logger *slog.Logger, db *gorm.DB, userSvc *user.Service, cfg TokenManagerConfig) *Handler {
 	tokenMgr := NewTokenManager(cfg)
 	repo := NewRepository(db)
-	service := NewService(repo, tokenMgr, userSvc, logger)
-	handler := NewHandler(service)
+	service := NewService(repo, tokenMgr, userSvc, logger, cfg.RefreshExpiry)
+	handler := NewHandler(service, cfg.RefreshExpiry)
 	return handler
 }
 

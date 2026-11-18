@@ -27,4 +27,9 @@ var (
 		Code:       "GENERATING_TOKEN",
 		Message:    "error generating token",
 	}
+	ErrInternalServer = &utils.AppError{
+		HTTPStatus: http.StatusInternalServerError,
+		Code:       "INTERNAL_SERVER_ERROR",
+		Message:    "internal server error",
+	}
 )
