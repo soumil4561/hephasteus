@@ -29,8 +29,19 @@ func (h *Handler) Register(c *echo.Context) error {
 		return utils.ErrorResponse(c, http.StatusBadRequest, "INVALID_PAYLOAD", err.Error())
 	}
 
+	logger := c.Echo().Logger
+
 	if err := c.Validate(payload); err != nil {
-		return utils.ErrorResponse(c, http.StatusUnprocessableEntity, "INVALID_PAYLOAD", err.Error())
+		logger.Warn("validation failed", "error", err)
+
+		if valErr, ok := err.(*utils.ValidationError); ok {
+			return c.JSON(http.StatusUnprocessableEntity, map[string]any{
+				"code":    "INVALID_PAYLOAD",
+				"message": "Validation failed",
+				"errors":  valErr.Errors,
+			})
+		}
+		return utils.ErrorResponse(c, http.StatusBadRequest, "BAD_REQUEST", err.Error())
 	}
 	err := h.service.RegisterUser(ctx, payload.Username, payload.Email, payload.Password)
 	if err != nil {
@@ -61,7 +72,15 @@ func (h *Handler) Login(c *echo.Context) error {
 	//2. validate payload body
 	if err := c.Validate(payload); err != nil {
 		logger.Warn("validation failed", "error", err)
-		return utils.ErrorResponse(c, http.StatusUnprocessableEntity, "INVALID_PAYLOAD", err.Error())
+
+		if valErr, ok := err.(*utils.ValidationError); ok {
+			return c.JSON(http.StatusUnprocessableEntity, map[string]any{
+				"code":    "INVALID_PAYLOAD",
+				"message": "Validation failed",
+				"errors":  valErr.Errors,
+			})
+		}
+		return utils.ErrorResponse(c, http.StatusBadRequest, "BAD_REQUEST", err.Error())
 	}
 
 	accessToken, refreshToken, expiresAt, err := h.service.LoginUser(ctx, payload.Username, payload.Password)
