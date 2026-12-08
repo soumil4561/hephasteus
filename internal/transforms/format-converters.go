@@ -21,7 +21,7 @@ var (
 
 func FormatConversionHandler(spec *FormatSpec, w io.Writer, image image.Image) error {
 	switch spec.Format {
-	case "jpeg":
+	case "jpeg", "jpg":
 		return convertToJPG(w, image, spec.Quality)
 	case "png":
 		return convertToPNG(w, image)

@@ -29,6 +29,7 @@ var flipMatrixMap = map[int][4]int{
 	45:  {1, -1, 1, -1}, // 45° axis
 	90:  {0, 1, 1, -1},  // 90° axis
 	135: {-1, 1, -1, 1}, // 135° axis
+	180: {-1, 1, 0, 1},  // 180° axis
 }
 
 func ProcessImageOrientation(img image.Image, spec *FlipSpec) image.Image {
@@ -39,7 +40,7 @@ func ProcessImageOrientation(img image.Image, spec *FlipSpec) image.Image {
 	coeffs, ok := flipMatrixMap[angleOfAxis]
 
 	if !ok {
-		log.Fatal("Angle of axis is not correct")
+		log.Printf("Incorrect angle of axis: %d", spec.AngleofAxis)
 		return img
 	}
 
@@ -49,5 +50,6 @@ func ProcessImageOrientation(img image.Image, spec *FlipSpec) image.Image {
 			newImage.Set(i, j, pixel)
 		}
 	}
+
 	return newImage
 }

@@ -5,9 +5,17 @@ import (
 	"os"
 )
 
+type LogOutputFormat string
+
+const (
+	LogOutputFormatText LogOutputFormat = "text"
+	LogOutputFormatJSON LogOutputFormat = "json"
+)
+
 type Config struct {
-	Level string
-	Env   string
+	Level           string
+	Env             *string
+	LogOutputFormat *LogOutputFormat
 }
 
 func New(cfg Config) *slog.Logger {
@@ -28,13 +36,16 @@ func New(cfg Config) *slog.Logger {
 		Level: level,
 	}
 
-	var handler slog.Handler
-
-	if cfg.Env == "development" {
-		handler = slog.NewTextHandler(os.Stdout, opts)
-	} else {
-		handler = slog.NewJSONHandler(os.Stdout, opts)
+	if cfg.LogOutputFormat != nil {
+		if *cfg.LogOutputFormat == LogOutputFormatJSON {
+			return slog.New(slog.NewJSONHandler(os.Stderr, opts))
+		}
+		return slog.New(slog.NewTextHandler(os.Stderr, opts))
 	}
 
-	return slog.New(handler)
+	if cfg.Env != nil && (*cfg.Env == "development" || *cfg.Env == "local") {
+		return slog.New(slog.NewTextHandler(os.Stderr, opts))
+	}
+
+	return slog.New(slog.NewJSONHandler(os.Stderr, opts))
 }
