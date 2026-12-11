@@ -5,13 +5,17 @@ import (
 	"image/color"
 )
 
-type basicRGBAFilterFunc func(float64, float64, float64) (uint8, uint8, uint8)
-
 type FilterSpec struct {
 	Filter string
 }
 
+type rgbaFilterFunc func(r, g, b, a float64) (uint8, uint8, uint8, uint8)
+
 func FilterConversionHandler(img image.Image, spec *FilterSpec) image.Image {
+	if img == nil || spec == nil {
+		return img
+	}
+
 	switch spec.Filter {
 	case "grayscale":
 		return processImageFilter(img, applyGrayscaleFilter)
@@ -34,39 +38,39 @@ func Clamp(v float64) uint8 {
 	return uint8(v)
 }
 
-func processImageFilter(img image.Image, filterFunc basicRGBAFilterFunc) image.Image {
+func processImageFilter(img image.Image, filterFunc rgbaFilterFunc) image.Image {
 	bounds := img.Bounds()
 	newImage := image.NewRGBA(bounds)
-	for i := bounds.Min.X; i < bounds.Max.X; i++ {
-		for j := bounds.Min.Y; j < bounds.Max.Y; j++ {
-			ogColor := img.At(i, j)
-			r, g, b, _ := ogColor.RGBA()
+
+	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
+		for x := bounds.Min.X; x < bounds.Max.X; x++ {
+			r, g, b, a := img.At(x, y).RGBA()
 
 			r8 := float64(r >> 8)
 			g8 := float64(g >> 8)
 			b8 := float64(b >> 8)
+			a8 := float64(a >> 8)
 
-			newR, newG, newB := filterFunc(r8, g8, b8)
-
-			color := color.RGBA{newR, newG, newB, 255}
-			newImage.Set(i, j, color)
+			newR, newG, newB, newA := filterFunc(r8, g8, b8, a8)
+			newImage.SetRGBA(x, y, color.RGBA{R: newR, G: newG, B: newB, A: newA})
 		}
 	}
+
 	return newImage
 }
 
-func applySepiaFilter(r, g, b float64) (uint8, uint8, uint8) {
+func applySepiaFilter(r, g, b, a float64) (uint8, uint8, uint8, uint8) {
 	newR := Clamp(0.393*r + 0.769*g + 0.189*b)
 	newG := Clamp(0.349*r + 0.686*g + 0.168*b)
 	newB := Clamp(0.272*r + 0.534*g + 0.131*b)
-	return newR, newG, newB
+	return newR, newG, newB, Clamp(a)
 }
 
-func applyGrayscaleFilter(r, g, b float64) (uint8, uint8, uint8) {
+func applyGrayscaleFilter(r, g, b, a float64) (uint8, uint8, uint8, uint8) {
 	grayVal := Clamp(0.299*r + 0.587*g + 0.114*b)
-	return grayVal, grayVal, grayVal
+	return grayVal, grayVal, grayVal, Clamp(a)
 }
 
-func applyInvertFilter(r, g, b float64) (uint8, uint8, uint8) {
-	return 255 - uint8(r), 255 - uint8(g), 255 - uint8(b)
+func applyInvertFilter(r, g, b, a float64) (uint8, uint8, uint8, uint8) {
+	return 255 - Clamp(r), 255 - Clamp(g), 255 - Clamp(b), Clamp(a)
 }

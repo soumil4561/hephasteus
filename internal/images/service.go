@@ -194,7 +194,7 @@ func (svc *Service) PreviewImage(ctx context.Context, userId uint, imageId strin
 
 	//5. run the transformer
 	if !spec.Empty() {
-		img, err = svc.transformer.Start(img, spec)
+		img, err = svc.transformer.Transform(img, spec)
 		if err != nil {
 			svc.logger.Error("Error transforming image", slog.Any("error", err))
 			return "", ErrGeneratingImagePreview

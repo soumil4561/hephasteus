@@ -30,7 +30,7 @@ type App struct {
 func NewApp(cfg *config.Config) *App {
 	logger := logger.New(logger.Config{
 		Level: cfg.LogLevel,
-		Env:   cfg.AppEnv,
+		Env:   &cfg.AppEnv,
 	})
 
 	db, err := database.NewPostgres(database.PostgresConfig{

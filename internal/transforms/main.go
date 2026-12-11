@@ -2,6 +2,7 @@ package transforms
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"hephaestus/internal/utils"
 	"image"
@@ -39,23 +40,19 @@ func NewTransformer(logger *slog.Logger) *Transformer {
 //2. parse an echo context for all the passed transform params
 //3. create a transform pipeline (sort of)
 
-func (t *Transformer) Start(img image.Image, spec *TransformSpec) (image.Image, error) {
+func (t *Transformer) Transform(img image.Image, spec *TransformSpec) (image.Image, error) {
 	if spec.Flip != nil && spec.Flip.AngleofAxis != -1 {
-		t.logger.Debug("Flipping image")
 		img = ProcessImageOrientation(img, spec.Flip)
 	}
 	if spec.Crop != nil {
-		t.logger.Debug("Cropping image")
 		img = ProcessImageCrop(img, spec.Crop)
 	}
 
 	if spec.Resize != nil {
-		t.logger.Debug("Resizing image")
 		img = ProcessImageResize(img, spec.Resize)
 	}
 
 	if spec.Filter != nil {
-		t.logger.Debug("Filtering image")
 		img = FilterConversionHandler(img, spec.Filter)
 	}
 
@@ -162,45 +159,70 @@ func (t *TransformSpec) Empty() bool {
 	return false
 }
 
-func TransformImage(
+type TransformResult struct {
+	Width        int
+	Height       int
+	BytesWritten int64
+}
+
+type countingWriter struct {
+	w io.Writer
+	n int64
+}
+
+func (cw *countingWriter) Write(p []byte) (int, error) {
+	n, err := cw.w.Write(p)
+	cw.n += int64(n)
+	return n, err
+}
+
+// WriteTransformed applies the transformation pipeline in spec to img, writes
+// the encoded output to w, and returns the final dimensions and byte count.
+func (t *Transformer) WriteTransformed(
+	ctx context.Context,
 	img image.Image,
 	spec *TransformSpec,
 	w io.Writer,
-) error {
-
-	if spec.Flip != nil && spec.Flip.AngleofAxis != -1 {
-		fmt.Println("Flipping image")
-		img = ProcessImageOrientation(img, spec.Flip)
+) (*TransformResult, error) {
+	t.logger.DebugContext(ctx, "Starting image transformation", "spec", spec)
+	transformed, err := t.Transform(img, spec)
+	if err != nil {
+		return nil, err
 	}
 
-	if spec.Crop != nil {
-		fmt.Println("Cropping image")
-		img = ProcessImageCrop(img, spec.Crop)
+	cw := &countingWriter{w: w}
+	if err := FormatConversionHandler(spec.Format, cw, transformed); err != nil {
+		return nil, err
 	}
 
-	if spec.Resize != nil {
-		fmt.Println("Resizing image")
-		img = ProcessImageResize(img, spec.Resize)
-	}
-
-	if spec.Filter != nil {
-		fmt.Println("Filtering image")
-		img = FilterConversionHandler(img, spec.Filter)
-	}
-
-	return FormatConversionHandler(spec.Format, w, img)
+	bounds := transformed.Bounds()
+	return &TransformResult{
+		Width:        bounds.Dx(),
+		Height:       bounds.Dy(),
+		BytesWritten: cw.n,
+	}, nil
 }
 
+// OpenImageFromReader decodes an image from an io.Reader.
+func OpenImageFromReader(r io.Reader) (image.Image, error) {
+	img, _, err := image.Decode(r)
+	if err != nil {
+		return nil, err
+	}
+	return img, nil
+}
+
+// OpenImage opens an image from path, or from os.Stdin when path is "-".
 func OpenImage(path string) (image.Image, error) {
+	if path == "-" {
+		return OpenImageFromReader(os.Stdin)
+	}
+
 	imageFile, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer imageFile.Close()
 
-	image, _, err := image.Decode(imageFile)
-	if err != nil {
-		return nil, err
-	}
-	return image, nil
+	return OpenImageFromReader(imageFile)
 }

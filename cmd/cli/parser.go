@@ -1,14 +1,19 @@
 package main
 
 import (
-	"fmt"
+	"context"
 	"hephaestus/internal/transforms"
+	"os"
+	"path"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 )
 
-func parseCropSpecs(crop string) (*transforms.CropImageSpec, error) {
+func parseCropSpecs(ctx context.Context, crop string) (*transforms.CropImageSpec, error) {
+	Logger.DebugContext(ctx, "starting crop spec parse", "crop", crop)
 	if crop == "none" {
 		return nil, nil
 	}
@@ -16,35 +21,40 @@ func parseCropSpecs(crop string) (*transforms.CropImageSpec, error) {
 	re := regexp.MustCompile(`^(\d+)x(\d+)\+(\d+)\+(\d+)$`)
 	m := re.FindStringSubmatch(crop)
 	if m == nil {
-		return nil, fmt.Errorf(
-			"invalid crop spec %q, expected WIDTHxHEIGHT+X+Y (e.g. 800x600+100+50)",
-			crop,
-		)
+		Logger.ErrorContext(ctx, "invalid crop spec expected WIDTHxHEIGHT+X+Y (e.g. 800x600+100+50)", "crop", crop)
+		return nil, ErrCropSpecInvalid
 	}
 
 	width, err := strconv.Atoi(m[1])
 	if err != nil {
-		return nil, fmt.Errorf("invalid crop width: %w", err)
+		Logger.ErrorContext(ctx, "invalid crop width", "crop", crop, "err", err)
+		return nil, ErrCropSpecConvertFailed
 	}
 
 	height, err := strconv.Atoi(m[2])
 	if err != nil {
-		return nil, fmt.Errorf("invalid crop height: %w", err)
+		Logger.ErrorContext(ctx, "invalid crop height", "crop", crop, "err", err)
+		return nil, ErrCropSpecConvertFailed
 	}
 
 	x, err := strconv.Atoi(m[3])
 	if err != nil {
-		return nil, fmt.Errorf("invalid crop x offset: %w", err)
+		Logger.ErrorContext(ctx, "invalid crop x offset", "crop", crop, "err", err)
+		return nil, ErrCropSpecConvertFailed
 	}
 
 	y, err := strconv.Atoi(m[4])
 	if err != nil {
-		return nil, fmt.Errorf("invalid crop y offset: %w", err)
+		Logger.ErrorContext(ctx, "invalid crop y offset", "crop", crop, "err", err)
+		return nil, ErrCropSpecConvertFailed
 	}
 
-	if width <= 0 || height <= 0 {
-		return nil, fmt.Errorf("crop width and height must be > 0")
+	if width <= 0 || height <= 0 || x < 0 || y < 0 {
+		Logger.ErrorContext(ctx, "crop width and height must be > 0", "crop", crop, "width", width, "height", height, "x", x, "y", y)
+		return nil, ErrCropSpecInvalid
 	}
+
+	Logger.DebugContext(ctx, "crop spec parse successfull", "crop", crop, "width", width, "height", height, "x", x, "y", y)
 
 	return &transforms.CropImageSpec{
 		Width:  width,
@@ -54,94 +64,160 @@ func parseCropSpecs(crop string) (*transforms.CropImageSpec, error) {
 	}, nil
 }
 
-func parseResizeSpecs(resize string) (*transforms.ResizeImageSpec, error) {
+func parseResizeSpecs(ctx context.Context, resize string) (*transforms.ResizeImageSpec, error) {
+	Logger.DebugContext(ctx, "starting resize spec parse", "resize", resize)
 	if resize == "none" {
 		return nil, nil
 	}
 
 	re := regexp.MustCompile(`^(\d+)x(\d+)$`)
 	m := re.FindStringSubmatch(resize)
+	if m == nil {
+		Logger.ErrorContext(ctx, "invalid resize spec expected WIDTHxHEIGHT (e.g. 1600x900)", "resize", resize)
+		return nil, ErrResizeSpecInvalid
+	}
 
 	width, err := strconv.Atoi(m[1])
 	if err != nil {
-		return nil, fmt.Errorf("invalid crop width: %w", err)
+		Logger.ErrorContext(ctx, "invalid resize width", "resize", resize, "width", m[1])
+		return nil, ErrResizeSpecInvalid
 	}
 
 	height, err := strconv.Atoi(m[2])
 	if err != nil {
-		return nil, fmt.Errorf("invalid crop height: %w", err)
+		Logger.ErrorContext(ctx, "invalid resize height", "resize", resize, "err", err)
+		return nil, ErrResizeSpecInvalid
 	}
+	if width <= 0 || height <= 0 {
+		Logger.ErrorContext(ctx, "resize width and height must be > 0", "resize", resize, "width", width, "height", height)
+		return nil, ErrResizeSpecInvalid
+	}
+
+	Logger.DebugContext(ctx, "resize spec parse successfull", "resize", resize, "width", width, "height", height)
+
 	return &transforms.ResizeImageSpec{
 		Width:  width,
 		Height: height,
 	}, nil
 }
 
-func parseFilterSpecs(filter string) (*transforms.FilterSpec, error) {
+func parseFilterSpecs(ctx context.Context, filter string) (*transforms.FilterSpec, error) {
+	Logger.DebugContext(ctx, "starting filter spec parse", "filter", filter)
+
 	if filter == "none" {
 		return nil, nil
 	}
 	var availableFilter = []string{"grayscale", "sepia", "invert"}
+	filter = strings.ToLower(strings.TrimSpace(filter))
 	if !slices.Contains(availableFilter, filter) {
-		return nil, fmt.Errorf("Invalid filter: %s", filter)
+		Logger.ErrorContext(ctx, "Invalid filter", "filter", filter)
+		return nil, ErrFilterSpecInvalid
 	}
+
+	Logger.DebugContext(ctx, "filter spec parse successfull", "filter", filter)
+
 	return &transforms.FilterSpec{
 		Filter: filter,
 	}, nil
 }
 
-func parseFormatSpecs(format string, quality int) (*transforms.FormatSpec, error) {
-	var availableFormats = []string{"jpeg", "webp", "png"}
+func parseFormatSpecs(ctx context.Context, format string, quality int, outputFilename string, allowUnknownExtensions bool) (*transforms.FormatSpec, error) {
+	Logger.DebugContext(ctx, "starting format spec parse", "format", format, "quality", quality, "outputFilename", outputFilename, "allowUnknownExtensions", allowUnknownExtensions)
+
+	var availableFormats = []string{"jpeg", "jpg", "webp", "png"}
+	var defaultFormat = "jpeg"
+	//1. if format is specified use that
+	format = strings.ToLower(format)
 	if !slices.Contains(availableFormats, format) {
-		return nil, fmt.Errorf("Invalid format: %s", format)
+		Logger.ErrorContext(ctx, "Invalid format", "format", format)
+		return nil, ErrFormatSpecInvalid
+	}
+	//2. infer from output filename extension (skip for stdout "-")
+	if outputFilename != "-" {
+		ext := path.Ext(outputFilename)
+		if ext != "" {
+			format = strings.TrimPrefix(ext, ".")
+			format = strings.ToLower(format)
+		}
+	}
+	if format == "" {
+		format = defaultFormat
+	} else if !slices.Contains(availableFormats, format) {
+		if allowUnknownExtensions {
+			format = defaultFormat
+		} else {
+			Logger.ErrorContext(ctx, "Invalid format", "format", format)
+			return nil, ErrFormatSpecInvalid
+		}
 	}
 
 	if quality < 1 || quality > 100 {
-		return nil, fmt.Errorf("quality should be an integer between 1 to 100")
+		Logger.ErrorContext(ctx, "quality should be an integer between 1 to 100", "quality", quality)
+		return nil, ErrQualitySpecInvalid
 	}
+
+	Logger.DebugContext(ctx, "format spec parse successfull", "format", format, "quality", quality, "outputFilename", outputFilename, "allowUnknownExtensions", allowUnknownExtensions)
+
 	return &transforms.FormatSpec{
 		Format:  format,
 		Quality: quality,
 	}, nil
 }
 
-func parseFlipSpecs(angleOfAxis int) (*transforms.FlipSpec, error) {
+func parseFlipSpecs(ctx context.Context, angleOfAxis int) (*transforms.FlipSpec, error) {
+	Logger.DebugContext(ctx, "starting flip spec parse", "angleOfAxis", angleOfAxis)
 	if angleOfAxis == -1 {
 		return nil, nil
 	}
 	if angleOfAxis < 0 || angleOfAxis > 180 || angleOfAxis%45 != 0 {
-		return nil, fmt.Errorf("flip axis can only be an integer between 0 to 180 divisible by 45")
+		Logger.ErrorContext(ctx, "flip axis can only be an integer between 0 to 180 divisible by 45", "angleOfAxis", angleOfAxis)
+		return nil, ErrFlipSpecFailed
 	}
+
+	Logger.DebugContext(ctx, "flip spec parse successfull", "angleOfAxis", angleOfAxis)
 	return &transforms.FlipSpec{
 		AngleofAxis: angleOfAxis,
 	}, nil
 }
 
-func ParseTransformSpecs(options *ForgeOptions) (*transforms.TransformSpec, error) {
+func parseOutputLocation(ctx context.Context, outputPath string) error {
+	Logger.DebugContext(ctx, "destination path", "outputPath", outputPath)
+	if outputPath == "-" {
+		return nil
+	}
+	return os.MkdirAll(filepath.Dir(outputPath), 0755)
+}
+
+func ParseTransformSpecs(ctx context.Context, options *ForgeOptions) (*transforms.TransformSpec, error) {
 	spec := &transforms.TransformSpec{}
 	var err error
 
-	spec.Format, err = parseFormatSpecs(options.Format, options.Quality)
+	err = parseOutputLocation(ctx, options.Output)
 	if err != nil {
 		return nil, err
 	}
 
-	spec.Filter, err = parseFilterSpecs(options.Filter)
+	spec.Format, err = parseFormatSpecs(ctx, options.Format, options.Quality, options.Output, options.AllowUnknownExtensions)
 	if err != nil {
 		return nil, err
 	}
 
-	spec.Crop, err = parseCropSpecs(options.Crop)
+	spec.Filter, err = parseFilterSpecs(ctx, options.Filter)
 	if err != nil {
 		return nil, err
 	}
 
-	spec.Resize, err = parseResizeSpecs(options.Resize)
+	spec.Crop, err = parseCropSpecs(ctx, options.Crop)
 	if err != nil {
 		return nil, err
 	}
 
-	spec.Flip, err = parseFlipSpecs(options.Flip)
+	spec.Resize, err = parseResizeSpecs(ctx, options.Resize)
+	if err != nil {
+		return nil, err
+	}
+
+	spec.Flip, err = parseFlipSpecs(ctx, options.Flip)
 	if err != nil {
 		return nil, err
 	}
