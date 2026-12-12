@@ -1,0 +1,216 @@
+name: Release CLI
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "SemVer without the v prefix (for example, 0.1.0 or 0.1.0-rc.1)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cli-release-${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  linux-amd64:
+    name: Test and build Linux amd64
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    env:
+      CGO_ENABLED: "1"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Verify release tag
+        id: tag
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          number='(0|[1-9][0-9]*)'
+          prerelease="($number|[0-9]*[A-Za-z-][0-9A-Za-z-]*)"
+          metadata='[0-9A-Za-z-]+'
+          semver="^$number\.$number\.$number(-$prerelease(\.$prerelease)*)?(\+$metadata(\.$metadata)*)?$"
+          if [[ ! "$VERSION" =~ $semver ]]; then
+            echo "Enter a valid SemVer version without a v prefix." >&2
+            exit 1
+          fi
+
+          tag="v$VERSION"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "A release for $tag already exists." >&2
+            exit 1
+          fi
+          existing_commit=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq '.object.sha' 2>/dev/null || true)
+          if [[ -n "$existing_commit" && "$existing_commit" != "$GITHUB_SHA" ]]; then
+            echo "Tag $tag already points to a different object." >&2
+            exit 1
+          fi
+          printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Go
+        uses: actions/setup-go@v7.0.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Run tests
+        run: go test -race ./cmd/cli ./internal/transforms
+
+      - name: Build Linux amd64 binary
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          go build -trimpath -tags netgo,osusergo \
+            -ldflags "-X main.version=$TAG -linkmode=external -extldflags=-static" \
+            -o "$RUNNER_TEMP/hephaestus-linux-amd64" ./cmd/cli
+
+      - name: Upload Linux amd64 binary
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: cli-linux-amd64
+          path: ${{ runner.temp }}/hephaestus-linux-amd64
+          if-no-files-found: error
+          overwrite: true
+
+  build:
+    name: Build ${{ matrix.goos }}-${{ matrix.goarch }}
+    needs: linux-amd64
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-24.04-arm
+            goos: linux
+            goarch: arm64
+            cc: gcc
+            shell: bash
+            linker-flags: -linkmode=external -extldflags=-static
+          - runner: macos-15-intel
+            goos: darwin
+            goarch: amd64
+            cc: clang
+            shell: bash
+          - runner: macos-15
+            goos: darwin
+            goarch: arm64
+            cc: clang
+            shell: bash
+          - runner: windows-2025
+            goos: windows
+            goarch: amd64
+            cc: gcc
+            shell: msys2 {0}
+            msystem: UCRT64
+            compiler-package: mingw-w64-ucrt-x86_64-gcc
+            linker-flags: -linkmode=external -extldflags=-static
+            suffix: .exe
+          - runner: windows-11-arm
+            goos: windows
+            goarch: arm64
+            cc: clang
+            shell: msys2 {0}
+            msystem: CLANGARM64
+            compiler-package: mingw-w64-clang-aarch64-clang
+            linker-flags: -linkmode=external -extldflags=-static
+            suffix: .exe
+    env:
+      CGO_ENABLED: "1"
+      TAG: ${{ needs.linux-amd64.outputs.tag }}
+      BINARY: hephaestus-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.suffix }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v7.0.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+          architecture: ${{ matrix.goarch == 'amd64' && 'x64' || 'arm64' }}
+
+      - name: Set up Windows C compiler
+        if: matrix.goos == 'windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: ${{ matrix.msystem }}
+          install: ${{ matrix.compiler-package }}
+          path-type: inherit
+
+      - name: Build binary
+        shell: ${{ matrix.shell }}
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          CC: ${{ matrix.cc }}
+          LINKER_FLAGS: ${{ matrix.linker-flags }}
+        run: |
+          go build -trimpath -tags netgo,osusergo \
+            -ldflags "-X main.version=$TAG $LINKER_FLAGS" -o "$BINARY" ./cmd/cli
+
+      - name: Upload binary
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: cli-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: ${{ env.BINARY }}
+          if-no-files-found: error
+          overwrite: true
+
+  publish:
+    name: Publish GitHub release
+    needs: [linux-amd64, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download binaries
+        uses: actions/download-artifact@v7.0.0
+        with:
+          pattern: cli-*
+          path: ${{ runner.temp }}/cli-release
+          merge-multiple: true
+
+      - name: Publish GitHub release
+        shell: bash
+        working-directory: ${{ runner.temp }}/cli-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.linux-amd64.outputs.tag }}
+        run: |
+          binaries=(
+            hephaestus-linux-amd64 hephaestus-linux-arm64
+            hephaestus-darwin-amd64 hephaestus-darwin-arm64
+            hephaestus-windows-amd64.exe hephaestus-windows-arm64.exe
+          )
+          sha256sum "${binaries[@]}" > SHA256SUMS
+
+          existing_commit=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq '.object.sha' 2>/dev/null || true)
+          if [[ -z "$existing_commit" ]]; then
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" --silent \
+              -f "ref=refs/tags/$TAG" -f "sha=$GITHUB_SHA"
+          elif [[ "$existing_commit" != "$GITHUB_SHA" ]]; then
+            echo "Tag $TAG already points to a different object." >&2
+            exit 1
+          fi
+
+          prerelease=false
+          if [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+- ]]; then
+            prerelease=true
+          fi
+          gh release create "$TAG" "${binaries[@]}" SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "Hephaestus CLI $TAG" \
+            --generate-notes --prerelease="$prerelease"
