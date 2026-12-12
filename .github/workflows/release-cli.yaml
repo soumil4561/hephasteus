@@ -1,26 +1,25 @@
 name: Release CLI
 
 on:
-  workflow_dispatch:
-    inputs:
-      version:
-        description: "SemVer without the v prefix (for example, 0.1.0 or 0.1.0-rc.1)"
-        required: true
-        type: string
+  push:
+    tags:
+      - 'cli-v*'
 
 permissions:
   contents: read
 
+env:
+  RELEASE_TAG: ${{ github.ref_name }}
+
 concurrency:
-  group: cli-release-${{ inputs.version }}
+  group: cli-release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   linux-amd64:
     name: Test and build Linux amd64
+    if: ${{ !github.event.deleted }}
     runs-on: ubuntu-24.04
-    outputs:
-      tag: ${{ steps.tag.outputs.tag }}
     env:
       CGO_ENABLED: "1"
 
@@ -29,35 +28,6 @@ jobs:
         uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-
-      - name: Verify release tag
-        id: tag
-        shell: bash
-        env:
-          VERSION: ${{ inputs.version }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          number='(0|[1-9][0-9]*)'
-          prerelease="($number|[0-9]*[A-Za-z-][0-9A-Za-z-]*)"
-          metadata='[0-9A-Za-z-]+'
-          semver="^$number\.$number\.$number(-$prerelease(\.$prerelease)*)?(\+$metadata(\.$metadata)*)?$"
-          if [[ ! "$VERSION" =~ $semver ]]; then
-            echo "Enter a valid SemVer version without a v prefix." >&2
-            exit 1
-          fi
-
-          tag="v$VERSION"
-          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "A release for $tag already exists." >&2
-            exit 1
-          fi
-          existing_commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/$tag" --jq '.sha' 2>/dev/null || true)
-          if [[ -n "$existing_commit" && "$existing_commit" != "$GITHUB_SHA" ]]; then
-            echo "Tag $tag points to commit $existing_commit. This run targets $GITHUB_SHA." >&2
-            echo "Use a new version to release this commit." >&2
-            exit 1
-          fi
-          printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
 
       - name: Set up Go
         uses: actions/setup-go@v7.0.0
@@ -69,11 +39,9 @@ jobs:
         run: go test -race ./cmd/cli ./internal/transforms
 
       - name: Build Linux amd64 binary
-        env:
-          TAG: ${{ steps.tag.outputs.tag }}
         run: |
           go build -trimpath -tags netgo,osusergo \
-            -ldflags "-X main.version=$TAG -linkmode=external -extldflags=-static" \
+            -ldflags "-X main.version=${RELEASE_TAG#cli-} -linkmode=external -extldflags=-static" \
             -o "$RUNNER_TEMP/hephaestus-linux-amd64" ./cmd/cli
 
       - name: Upload Linux amd64 binary
@@ -124,7 +92,6 @@ jobs:
             suffix: .exe
     env:
       CGO_ENABLED: "1"
-      TAG: ${{ needs.linux-amd64.outputs.tag }}
       BINARY: hephaestus-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.suffix }}
       GOOS: ${{ matrix.goos }}
       GOARCH: ${{ matrix.goarch }}
@@ -157,14 +124,14 @@ jobs:
         shell: bash
         run: |
           go build -trimpath -tags netgo,osusergo \
-            -ldflags "-X main.version=$TAG $LINKER_FLAGS" -o "$BINARY" ./cmd/cli
+            -ldflags "-X main.version=${RELEASE_TAG#cli-} $LINKER_FLAGS" -o "$BINARY" ./cmd/cli
 
       - name: Build Windows binary
         if: matrix.goos == 'windows'
         shell: msys2 {0}
         run: |
           go build -trimpath -tags netgo,osusergo \
-            -ldflags "-X main.version=$TAG $LINKER_FLAGS" -o "$BINARY" ./cmd/cli
+            -ldflags "-X main.version=${RELEASE_TAG#cli-} $LINKER_FLAGS" -o "$BINARY" ./cmd/cli
 
       - name: Upload binary
         uses: actions/upload-artifact@v7.0.1
@@ -194,7 +161,6 @@ jobs:
         working-directory: ${{ runner.temp }}/cli-release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.linux-amd64.outputs.tag }}
         run: |
           binaries=(
             hephaestus-linux-amd64 hephaestus-linux-arm64
@@ -203,20 +169,11 @@ jobs:
           )
           sha256sum "${binaries[@]}" > SHA256SUMS
 
-          existing_commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/$TAG" --jq '.sha' 2>/dev/null || true)
-          if [[ -z "$existing_commit" ]]; then
-            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" --silent \
-              -f "ref=refs/tags/$TAG" -f "sha=$GITHUB_SHA"
-          elif [[ "$existing_commit" != "$GITHUB_SHA" ]]; then
-            echo "Tag $TAG points to commit $existing_commit. This run targets $GITHUB_SHA." >&2
-            echo "Use a new version to release this commit." >&2
-            exit 1
-          fi
-
+          version=${RELEASE_TAG#cli-}
           prerelease=false
-          if [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+- ]]; then
+          if [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+- ]]; then
             prerelease=true
           fi
-          gh release create "$TAG" "${binaries[@]}" SHA256SUMS \
-            --repo "$GITHUB_REPOSITORY" --verify-tag --title "Hephaestus CLI $TAG" \
+          gh release create "$RELEASE_TAG" "${binaries[@]}" SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "Hephaestus CLI $version" \
             --generate-notes --prerelease="$prerelease"
