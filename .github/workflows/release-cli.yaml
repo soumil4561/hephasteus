@@ -167,13 +167,19 @@ jobs:
             hephaestus-darwin-amd64 hephaestus-darwin-arm64
             hephaestus-windows-amd64.exe hephaestus-windows-arm64.exe
           )
-          sha256sum "${binaries[@]}" > SHA256SUMS
+          checksums=()
+          for binary in "${binaries[@]}"; do
+            checksum="$binary.sha256"
+            sha256sum "$binary" > "$checksum"
+            checksums+=("$checksum")
+          done
+          cat "${checksums[@]}" > SHA256SUMS
 
           version=${RELEASE_TAG#cli-}
           prerelease=false
           if [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+- ]]; then
             prerelease=true
           fi
-          gh release create "$RELEASE_TAG" "${binaries[@]}" SHA256SUMS \
+          gh release create "$RELEASE_TAG" "${binaries[@]}" "${checksums[@]}" SHA256SUMS \
             --repo "$GITHUB_REPOSITORY" --verify-tag --title "Hephaestus CLI $version" \
             --generate-notes --prerelease="$prerelease"
