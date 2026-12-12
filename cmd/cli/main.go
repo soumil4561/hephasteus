@@ -2,15 +2,22 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"hephaestus/internal/logger"
 	"hephaestus/internal/transforms"
 	"image"
 	"io"
 	"log/slog"
 	"os"
+	"runtime"
+	"slices"
 
 	"github.com/urfave/cli/v3"
 )
+
+// to be injected using -ldflags="-X main.version=v0.0.1"
+var version string = "v0.0.1"
 
 type ForgeOptions struct {
 	Output                 string
@@ -23,12 +30,12 @@ type ForgeOptions struct {
 	AllowUnknownExtensions bool
 	Quiet                  bool
 	Verbose                bool
+	Jobs                   int
 }
 
 var Logger *slog.Logger
 
 func HandlerFunc(ctx context.Context, cmd *cli.Command, options *ForgeOptions) error {
-
 	logLevel := "info"
 	format := logger.LogOutputFormatText
 	if options.Verbose {
@@ -42,59 +49,72 @@ func HandlerFunc(ctx context.Context, cmd *cli.Command, options *ForgeOptions) e
 		LogOutputFormat: &format,
 	})
 
-	if cmd.Args().Len() < 1 {
-		Logger.ErrorContext(ctx, "input image path is required: usage: hephaestus [options] <input-image>")
-		return ErrNoInputImage
+	if options.Output == stdinArg {
+		options.Output = "-"
 	}
-
-	return runCLI(ctx, cmd.Args().Get(0), options, os.Stdin, os.Stdout)
+	return runInputs(ctx, inputArgs(cmd), options, os.Stdin, os.Stdout)
 }
 
 func runCLI(ctx context.Context, inputPath string, options *ForgeOptions, stdin io.Reader, stdout io.Writer) error {
-	//1. parse and validate everything
 	spec, err := ParseTransformSpecs(ctx, options)
 	if err != nil {
 		return err
 	}
+	return runImage(ctx, imageJob{input: inputPath, output: options.Output}, spec, transforms.NewTransformer(Logger), stdin, stdout)
+}
 
-	//2. try opening the image (supports "-" for stdin)
+func runImage(ctx context.Context, job imageJob, spec *transforms.TransformSpec, transformer *transforms.Transformer, stdin io.Reader, stdout io.Writer) error {
 	var img image.Image
-	if inputPath == "-" {
+	var err error
+	if job.input == "-" {
 		img, err = transforms.OpenImageFromReader(stdin)
 	} else {
-		img, err = transforms.OpenImage(inputPath)
+		img, err = transforms.OpenImage(job.input)
 	}
 	if err != nil {
-		Logger.ErrorContext(ctx, "opening source image failed", "error", err)
+		Logger.ErrorContext(ctx, "opening source image failed", "input", job.input, "error", err)
 		return ErrFailedToOpenImage
 	}
 
-	var out io.Writer
-	if options.Output == "-" {
-		out = stdout
-	} else {
-		imgFile, err := os.OpenFile(options.Output, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
+	out := stdout
+	var file *os.File
+	if job.output != "-" {
+		writePath := job.output
+		if job.stagedOutput != "" {
+			writePath = job.stagedOutput
+		}
+		file, err = os.OpenFile(writePath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
 		if err != nil {
-			Logger.ErrorContext(ctx, "opening output image failed", "error", err)
+			Logger.ErrorContext(ctx, "opening output image failed", "input", job.input, "output", job.output, "error", err)
 			return ErrFailedToOpenOutput
 		}
-		defer imgFile.Close()
-		out = imgFile
+		out = file
 	}
 
-	//3. send for transformations
-	transformer := transforms.NewTransformer(Logger)
 	result, err := transformer.WriteTransformed(ctx, img, spec, out)
+	if file != nil {
+		closeErr := file.Close()
+		if closeErr != nil {
+			err = errors.Join(err, closeErr)
+		}
+	}
 	if err != nil {
-		Logger.ErrorContext(ctx, "Image transformation failed", "error", err)
+		Logger.ErrorContext(ctx, "image transformation failed", "input", job.input, "output", job.output, "error", err)
 		return err
 	}
+	if job.stagedOutput != "" {
+		if err := os.Rename(job.stagedOutput, job.output); err != nil {
+			Logger.ErrorContext(ctx, "publishing output image failed", "input", job.input, "output", job.output, "error", err)
+			return err
+		}
+	}
 
-	outputTarget := options.Output
+	outputTarget := job.output
 	if outputTarget == "-" {
 		outputTarget = "stdout"
 	}
 	Logger.InfoContext(ctx, "image transformed successfully",
+		"input", job.input,
 		"output", outputTarget,
 		"format", spec.Format.Format,
 		"width", result.Width,
@@ -105,100 +125,171 @@ func runCLI(ctx context.Context, inputPath string, options *ForgeOptions, stdin 
 	return nil
 }
 
-func main() {
+// urfave/cli stops parsing at a bare dash and drops the arguments that follow it.
+const stdinArg = "\x00"
+
+func commandArgs(args []string) []string {
+	args = slices.Clone(args)
+	for i, arg := range args[1:] {
+		if arg == "-" {
+			args[i+1] = stdinArg
+		}
+	}
+	return args
+}
+
+func inputArgs(cmd *cli.Command) []string {
+	inputs := cmd.Args().Slice()
+	for i, input := range inputs {
+		if input == stdinArg {
+			inputs[i] = "-"
+		}
+	}
+	return inputs
+}
+
+type transformEnvSource struct {
+	cli.ValueSource
+	cli.EnvValueSource
+	command *cli.Command
+}
+
+func (source transformEnvSource) Lookup() (string, bool) {
+	// The root command reads environment defaults before dispatching to info.
+	if args := source.command.Args(); args != nil && args.First() == infoCommandName {
+		return "", false
+	}
+	return source.ValueSource.Lookup()
+}
+
+func newCommand() *cli.Command {
 	options := &ForgeOptions{}
 
 	cmd := &cli.Command{
 		Name:                  "hephaestus",
+		Version:               version,
 		EnableShellCompletion: true,
-		Usage:                 "transform image based on app specifications",
-		ArgsUsage:             "<input-image>",
-		Flags: []cli.Flag{
-			&cli.StringFlag{
-				Name:        "output",
-				Usage:       "output filename",
-				Destination: &options.Output,
-				Required:    true,
-				Aliases:     []string{"o"},
-			},
-
-			&cli.StringFlag{
-				Name:        "format",
-				Value:       "webp",
-				Usage:       "output format: webp|jpeg|png",
-				Sources:     cli.EnvVars("HS_FORMAT_DEFAULT"),
-				Destination: &options.Format,
-				Aliases:     []string{"f"},
-			},
-
-			&cli.IntFlag{
-				Name:        "quality",
-				Value:       75,
-				Usage:       "compression quality (1–100, used for webp/jpeg)",
-				Sources:     cli.EnvVars("HS_QUALITY_DEFAULT"),
-				Destination: &options.Quality,
-				Aliases:     []string{"q"},
-			},
-
-			&cli.StringFlag{
-				Name:        "resize",
-				Value:       "none",
-				Usage:       "resize image to WIDTHxHEIGHT (example: 1600x900)",
-				Sources:     cli.EnvVars("HS_RESIZE_DEFAULT"),
-				Destination: &options.Resize,
-				Aliases:     []string{"r"},
-			},
-
-			&cli.StringFlag{
-				Name:        "crop",
-				Value:       "none",
-				Usage:       "crop image: WIDTHxHEIGHT+X+Y (example: 800x600+100+50)",
-				Sources:     cli.EnvVars("HS_CROP_DEFAULT"),
-				Destination: &options.Crop,
-				Aliases:     []string{"c"},
-			},
-
-			&cli.StringFlag{
-				Name:        "filter",
-				Value:       "none",
-				Usage:       "apply color filter: none|grayscale|invert|sepia",
-				Sources:     cli.EnvVars("HS_FILTER_DEFAULT"),
-				Destination: &options.Filter,
-				Aliases:     []string{"l"},
-			},
-
-			&cli.IntFlag{
-				Name:        "flip",
-				Value:       -1,
-				Usage:       "rotate image in degrees: 0|45|90|135|180 (-1 disables)",
-				Sources:     cli.EnvVars("HS_FLIP_DEFAULT"),
-				Destination: &options.Flip,
-			},
-			&cli.BoolFlag{
-				Name:        "allow-unknown-extensions",
-				Value:       false,
-				Usage:       "allow unknown extensions",
-				Destination: &options.AllowUnknownExtensions,
-				Sources:     cli.EnvVars("HS_ALLOW_UNKNOWN_EXTENSIONS_DEFAULT"),
-			},
-			&cli.BoolFlag{
-				Name:        "verbose",
-				Usage:       "enable verbose logging",
-				Destination: &options.Verbose,
-			},
-			&cli.BoolFlag{
-				Name:        "quiet",
-				Usage:       "suppress all output",
-				Destination: &options.Quiet,
-			},
+		Usage:                 "transform or inspect images",
+		ArgsUsage:             "<input-image-or-glob>...",
+		Commands:              []*cli.Command{newInfoCommand()},
+	}
+	env := func(key string) cli.ValueSourceChain {
+		source := cli.EnvVar(key)
+		return cli.NewValueSourceChain(transformEnvSource{
+			ValueSource:    source,
+			EnvValueSource: source.(cli.EnvValueSource),
+			command:        cmd,
+		})
+	}
+	cmd.Flags = []cli.Flag{
+		&cli.StringFlag{
+			Name:        "output",
+			Usage:       "output file, directory (required for multiple inputs), or - for stdout",
+			Destination: &options.Output,
+			Local:       true,
+			Aliases:     []string{"o"},
+		},
+		&cli.IntFlag{
+			Name:        "jobs",
+			Local:       true,
+			Aliases:     []string{"j"},
+			Value:       min(4, runtime.GOMAXPROCS(0)),
+			Usage:       "maximum number of images to process concurrently",
+			Destination: &options.Jobs,
 		},
 
-		Action: func(ctx context.Context, cmd *cli.Command) error {
-			return HandlerFunc(ctx, cmd, options)
+		&cli.StringFlag{
+			Name:        "format",
+			Local:       true,
+			Value:       "webp",
+			Usage:       "output format: webp|jpeg|png",
+			Sources:     env("HS_FORMAT_DEFAULT"),
+			Destination: &options.Format,
+			Aliases:     []string{"f"},
+		},
+
+		&cli.IntFlag{
+			Name:        "quality",
+			Local:       true,
+			Value:       75,
+			Usage:       "compression quality (1–100, used for webp/jpeg)",
+			Sources:     env("HS_QUALITY_DEFAULT"),
+			Destination: &options.Quality,
+			Aliases:     []string{"q"},
+		},
+
+		&cli.StringFlag{
+			Name:        "resize",
+			Local:       true,
+			Value:       "none",
+			Usage:       "resize image to WIDTHxHEIGHT (example: 1600x900)",
+			Sources:     env("HS_RESIZE_DEFAULT"),
+			Destination: &options.Resize,
+			Aliases:     []string{"r"},
+		},
+
+		&cli.StringFlag{
+			Name:        "crop",
+			Local:       true,
+			Value:       "none",
+			Usage:       "crop image: WIDTHxHEIGHT+X+Y (example: 800x600+100+50)",
+			Sources:     env("HS_CROP_DEFAULT"),
+			Destination: &options.Crop,
+			Aliases:     []string{"c"},
+		},
+
+		&cli.StringFlag{
+			Name:        "filter",
+			Local:       true,
+			Value:       "none",
+			Usage:       "apply color filter: none|grayscale|invert|sepia",
+			Sources:     env("HS_FILTER_DEFAULT"),
+			Destination: &options.Filter,
+			Aliases:     []string{"l"},
+		},
+
+		&cli.IntFlag{
+			Name:        "flip",
+			Local:       true,
+			Value:       -1,
+			Usage:       "rotate image in degrees: 0|45|90|135|180 (-1 disables)",
+			Sources:     env("HS_FLIP_DEFAULT"),
+			Destination: &options.Flip,
+		},
+		&cli.BoolFlag{
+			Name:        "allow-unknown-extensions",
+			Local:       true,
+			Value:       false,
+			Usage:       "allow unknown extensions",
+			Destination: &options.AllowUnknownExtensions,
+			Sources:     env("HS_ALLOW_UNKNOWN_EXTENSIONS_DEFAULT"),
+		},
+		&cli.BoolFlag{
+			Name:        "verbose",
+			Local:       true,
+			Usage:       "enable verbose logging",
+			Destination: &options.Verbose,
+		},
+		&cli.BoolFlag{
+			Name:        "quiet",
+			Local:       true,
+			Usage:       "suppress all output",
+			Destination: &options.Quiet,
 		},
 	}
+	cmd.Action = func(ctx context.Context, cmd *cli.Command) error {
+		if !cmd.IsSet("output") {
+			err := errors.New("--output is required to transform images")
+			fmt.Fprintln(cmd.ErrWriter, err)
+			return err
+		}
+		return HandlerFunc(ctx, cmd, options)
+	}
+	return cmd
+}
 
-	if err := cmd.Run(context.Background(), os.Args); err != nil {
+func main() {
+	if err := newCommand().Run(context.Background(), commandArgs(os.Args)); err != nil {
 		os.Exit(1)
 	}
 }

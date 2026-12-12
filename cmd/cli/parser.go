@@ -189,15 +189,17 @@ func parseOutputLocation(ctx context.Context, outputPath string) error {
 }
 
 func ParseTransformSpecs(ctx context.Context, options *ForgeOptions) (*transforms.TransformSpec, error) {
+	if err := parseOutputLocation(ctx, options.Output); err != nil {
+		return nil, err
+	}
+	return parseTransformSpecs(ctx, options, options.Output)
+}
+
+func parseTransformSpecs(ctx context.Context, options *ForgeOptions, outputFilename string) (*transforms.TransformSpec, error) {
 	spec := &transforms.TransformSpec{}
 	var err error
 
-	err = parseOutputLocation(ctx, options.Output)
-	if err != nil {
-		return nil, err
-	}
-
-	spec.Format, err = parseFormatSpecs(ctx, options.Format, options.Quality, options.Output, options.AllowUnknownExtensions)
+	spec.Format, err = parseFormatSpecs(ctx, options.Format, options.Quality, outputFilename, options.AllowUnknownExtensions)
 	if err != nil {
 		return nil, err
 	}

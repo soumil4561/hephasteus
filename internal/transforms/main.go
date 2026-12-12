@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"hephaestus/internal/utils"
 	"image"
+	"image/color"
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
@@ -225,4 +226,64 @@ func OpenImage(path string) (image.Image, error) {
 	defer imageFile.Close()
 
 	return OpenImageFromReader(imageFile)
+}
+
+type ImageInfo struct {
+	Path          string `json:"path,omitempty"`
+	FileSizeBytes int64  `json:"file_size_bytes"`
+	HasAlpha      bool   `json:"has_alpha,omitempty"`
+	BitDepth      int    `json:"bit_depth,omitempty"`
+	Width         int    `json:"width"`
+	Height        int    `json:"height"`
+	Format        string `json:"format"`
+	ColorModel    string `json:"color_model"`
+}
+
+func (t *Transformer) GetImageInfo(ctx context.Context, r io.Reader) (ImageInfo, error) {
+	if err := ctx.Err(); err != nil {
+		return ImageInfo{}, err
+	}
+	config, format, err := image.DecodeConfig(r)
+	if err != nil {
+		return ImageInfo{}, err
+	}
+
+	return ImageInfo{
+		Width:      config.Width,
+		Height:     config.Height,
+		Format:     format,
+		ColorModel: colorModelName(config.ColorModel),
+	}, nil
+}
+
+func colorModelName(m color.Model) string {
+	switch m {
+	case color.RGBAModel:
+		return "RGBA"
+	case color.RGBA64Model:
+		return "RGBA64"
+	case color.NRGBAModel:
+		return "NRGBA"
+	case color.NRGBA64Model:
+		return "NRGBA64"
+	case color.AlphaModel:
+		return "Alpha"
+	case color.Alpha16Model:
+		return "Alpha16"
+	case color.GrayModel:
+		return "Gray"
+	case color.Gray16Model:
+		return "Gray16"
+	case color.CMYKModel:
+		return "CMYK"
+	case color.YCbCrModel:
+		return "YCbCr"
+	case color.NYCbCrAModel:
+		return "NYCbCrA"
+	default:
+		if _, ok := m.(color.Palette); ok {
+			return "Paletted"
+		}
+		return fmt.Sprintf("%T", m)
+	}
 }

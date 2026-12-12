@@ -66,7 +66,7 @@ build-cli:
 	chmod +x ./bin/cli
 
 .PHONY: build
-build: install build-api build-worker
+build: install build-api build-worker build-cli
 
 #=========Test===========
 .PHONY: test

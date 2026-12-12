@@ -24,12 +24,17 @@ type MirrorSpec struct {
 // 	return nil
 // }
 
-var flipMatrixMap = map[int][4]int{
-	0:   {1, -1, 0, 1},  // 0° axis
-	45:  {1, -1, 1, -1}, // 45° axis
-	90:  {0, 1, 1, -1},  // 90° axis
-	135: {-1, 1, -1, 1}, // 135° axis
-	180: {-1, 1, 0, 1},  // 180° axis
+type flipAxes struct {
+	flipX bool
+	flipY bool
+}
+
+var flipAxisMap = map[int]flipAxes{
+	0:   {flipX: true, flipY: false},  // 0° axis (horizontal flip)
+	45:  {flipX: true, flipY: true},   // 45° axis
+	90:  {flipX: false, flipY: true},  // 90° axis (vertical flip)
+	135: {flipX: true, flipY: true},   // 135° axis
+	180: {flipX: true, flipY: false},  // 180° axis (horizontal flip)
 }
 
 func ProcessImageOrientation(img image.Image, spec *FlipSpec) image.Image {
@@ -37,7 +42,7 @@ func ProcessImageOrientation(img image.Image, spec *FlipSpec) image.Image {
 	newImage := image.NewRGBA(bounds)
 
 	angleOfAxis := spec.AngleofAxis % 360
-	coeffs, ok := flipMatrixMap[angleOfAxis]
+	axes, ok := flipAxisMap[angleOfAxis]
 
 	if !ok {
 		log.Printf("Incorrect angle of axis: %d", spec.AngleofAxis)
@@ -45,9 +50,16 @@ func ProcessImageOrientation(img image.Image, spec *FlipSpec) image.Image {
 	}
 
 	for i := bounds.Min.X; i < bounds.Max.X; i++ {
+		srcX := i
+		if axes.flipX {
+			srcX = bounds.Max.X - 1 - (i - bounds.Min.X)
+		}
 		for j := bounds.Min.Y; j < bounds.Max.Y; j++ {
-			pixel := img.At((coeffs[0]*bounds.Max.X)+(coeffs[1]*i), (coeffs[2]*bounds.Max.Y)+(coeffs[3]*j))
-			newImage.Set(i, j, pixel)
+			srcY := j
+			if axes.flipY {
+				srcY = bounds.Max.Y - 1 - (j - bounds.Min.Y)
+			}
+			newImage.Set(i, j, img.At(srcX, srcY))
 		}
 	}
 
