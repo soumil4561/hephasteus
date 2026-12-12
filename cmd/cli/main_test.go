@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"image"
 	"image/color"
 	"image/png"
@@ -102,5 +103,47 @@ func TestRunCLI_FileOutputAndQuiet(t *testing.T) {
 	}
 	if logBuf.Len() != 0 {
 		t.Fatalf("expected no log output in quiet mode, got %q", logBuf.String())
+	}
+}
+
+func TestCLI_RotateAndCropSyntax(t *testing.T) {
+	dir := t.TempDir()
+	source := filepath.Join(dir, "input.png")
+	output := filepath.Join(dir, "output.png")
+	writeBatchFixture(t, source, makeTestPNG(t, 4, 2))
+
+	for _, crop := range []string{"2x3+0+1", "2x3,0,1", "2x3,0+1"} {
+		t.Run(crop, func(t *testing.T) {
+			args := []string{"hephaestus", "--rotate", "90", "--crop", crop, "-o", output, source}
+			err := newCommand().Run(context.Background(), commandArgs(args))
+			if crop == "2x3,0+1" {
+				if !errors.Is(err, ErrCropSpecInvalid) {
+					t.Fatalf("expected invalid crop spec, got %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile(output)
+			if err != nil {
+				t.Fatal(err)
+			}
+			img, err := png.Decode(bytes.NewReader(data))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if img.Bounds().Size() != image.Pt(2, 3) {
+				t.Errorf("output bounds = %v, want 2x3", img.Bounds())
+			}
+			if _, _, _, a := img.At(0, 2).RGBA(); a == 0 {
+				t.Error("expected crop coordinates to apply to the rotated image")
+			}
+		})
+	}
+
+	args := []string{"hephaestus", "--rotate", "45", "-o", output, source}
+	if err := newCommand().Run(context.Background(), commandArgs(args)); !errors.Is(err, ErrRotateSpecInvalid) {
+		t.Fatalf("expected invalid rotate spec, got %v", err)
 	}
 }

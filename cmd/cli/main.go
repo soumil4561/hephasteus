@@ -27,6 +27,7 @@ type ForgeOptions struct {
 	Crop                   string
 	Filter                 string
 	Flip                   int
+	Rotate                 int
 	AllowUnknownExtensions bool
 	Quiet                  bool
 	Verbose                bool
@@ -232,7 +233,7 @@ func newCommand() *cli.Command {
 			Name:        "crop",
 			Local:       true,
 			Value:       "none",
-			Usage:       "crop image: WIDTHxHEIGHT+X+Y (example: 800x600+100+50)",
+			Usage:       "crop image: WIDTHxHEIGHT+X+Y or WIDTHxHEIGHT,X,Y",
 			Sources:     env("HS_CROP_DEFAULT"),
 			Destination: &options.Crop,
 			Aliases:     []string{"c"},
@@ -252,9 +253,16 @@ func newCommand() *cli.Command {
 			Name:        "flip",
 			Local:       true,
 			Value:       -1,
-			Usage:       "rotate image in degrees: 0|45|90|135|180 (-1 disables)",
+			Usage:       "mirror across both axes (45|135), left-right (0|180), or top-bottom (90); -1 disables",
 			Sources:     env("HS_FLIP_DEFAULT"),
 			Destination: &options.Flip,
+		},
+		&cli.IntFlag{
+			Name:        "rotate",
+			Local:       true,
+			Usage:       "rotate clockwise by 90, 180, or 270 degrees after mirroring (0 disables)",
+			Sources:     env("HS_ROTATE_DEFAULT"),
+			Destination: &options.Rotate,
 		},
 		&cli.BoolFlag{
 			Name:        "allow-unknown-extensions",
