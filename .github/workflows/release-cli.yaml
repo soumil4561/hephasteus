@@ -51,9 +51,10 @@ jobs:
             echo "A release for $tag already exists." >&2
             exit 1
           fi
-          existing_commit=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq '.object.sha' 2>/dev/null || true)
+          existing_commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/$tag" --jq '.sha' 2>/dev/null || true)
           if [[ -n "$existing_commit" && "$existing_commit" != "$GITHUB_SHA" ]]; then
-            echo "Tag $tag already points to a different object." >&2
+            echo "Tag $tag points to commit $existing_commit. This run targets $GITHUB_SHA." >&2
+            echo "Use a new version to release this commit." >&2
             exit 1
           fi
           printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
@@ -202,12 +203,13 @@ jobs:
           )
           sha256sum "${binaries[@]}" > SHA256SUMS
 
-          existing_commit=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq '.object.sha' 2>/dev/null || true)
+          existing_commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/$TAG" --jq '.sha' 2>/dev/null || true)
           if [[ -z "$existing_commit" ]]; then
             gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" --silent \
               -f "ref=refs/tags/$TAG" -f "sha=$GITHUB_SHA"
           elif [[ "$existing_commit" != "$GITHUB_SHA" ]]; then
-            echo "Tag $TAG already points to a different object." >&2
+            echo "Tag $TAG points to commit $existing_commit. This run targets $GITHUB_SHA." >&2
+            echo "Use a new version to release this commit." >&2
             exit 1
           fi
 
