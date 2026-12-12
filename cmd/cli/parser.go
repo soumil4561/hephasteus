@@ -12,16 +12,17 @@ import (
 	"strings"
 )
 
+var cropPattern = regexp.MustCompile(`^(\d+)x(\d+)([+,])(\d+)([+,])(\d+)$`)
+
 func parseCropSpecs(ctx context.Context, crop string) (*transforms.CropImageSpec, error) {
 	Logger.DebugContext(ctx, "starting crop spec parse", "crop", crop)
 	if crop == "none" {
 		return nil, nil
 	}
 
-	re := regexp.MustCompile(`^(\d+)x(\d+)\+(\d+)\+(\d+)$`)
-	m := re.FindStringSubmatch(crop)
-	if m == nil {
-		Logger.ErrorContext(ctx, "invalid crop spec expected WIDTHxHEIGHT+X+Y (e.g. 800x600+100+50)", "crop", crop)
+	m := cropPattern.FindStringSubmatch(crop)
+	if m == nil || m[3] != m[5] {
+		Logger.ErrorContext(ctx, "invalid crop spec, expected WIDTHxHEIGHT+X+Y or WIDTHxHEIGHT,X,Y", "crop", crop)
 		return nil, ErrCropSpecInvalid
 	}
 
@@ -37,20 +38,20 @@ func parseCropSpecs(ctx context.Context, crop string) (*transforms.CropImageSpec
 		return nil, ErrCropSpecConvertFailed
 	}
 
-	x, err := strconv.Atoi(m[3])
+	x, err := strconv.Atoi(m[4])
 	if err != nil {
 		Logger.ErrorContext(ctx, "invalid crop x offset", "crop", crop, "err", err)
 		return nil, ErrCropSpecConvertFailed
 	}
 
-	y, err := strconv.Atoi(m[4])
+	y, err := strconv.Atoi(m[6])
 	if err != nil {
 		Logger.ErrorContext(ctx, "invalid crop y offset", "crop", crop, "err", err)
 		return nil, ErrCropSpecConvertFailed
 	}
 
-	if width <= 0 || height <= 0 || x < 0 || y < 0 {
-		Logger.ErrorContext(ctx, "crop width and height must be > 0", "crop", crop, "width", width, "height", height, "x", x, "y", y)
+	if err := transforms.ValidateImageDimensions(width, height); err != nil {
+		Logger.ErrorContext(ctx, "invalid crop dimensions", "crop", crop, "error", err)
 		return nil, ErrCropSpecInvalid
 	}
 
@@ -88,8 +89,8 @@ func parseResizeSpecs(ctx context.Context, resize string) (*transforms.ResizeIma
 		Logger.ErrorContext(ctx, "invalid resize height", "resize", resize, "err", err)
 		return nil, ErrResizeSpecInvalid
 	}
-	if width <= 0 || height <= 0 {
-		Logger.ErrorContext(ctx, "resize width and height must be > 0", "resize", resize, "width", width, "height", height)
+	if err := transforms.ValidateImageDimensions(width, height); err != nil {
+		Logger.ErrorContext(ctx, "invalid resize dimensions", "resize", resize, "error", err)
 		return nil, ErrResizeSpecInvalid
 	}
 
@@ -189,15 +190,17 @@ func parseOutputLocation(ctx context.Context, outputPath string) error {
 }
 
 func ParseTransformSpecs(ctx context.Context, options *ForgeOptions) (*transforms.TransformSpec, error) {
+	if err := parseOutputLocation(ctx, options.Output); err != nil {
+		return nil, err
+	}
+	return parseTransformSpecs(ctx, options, options.Output)
+}
+
+func parseTransformSpecs(ctx context.Context, options *ForgeOptions, outputFilename string) (*transforms.TransformSpec, error) {
 	spec := &transforms.TransformSpec{}
 	var err error
 
-	err = parseOutputLocation(ctx, options.Output)
-	if err != nil {
-		return nil, err
-	}
-
-	spec.Format, err = parseFormatSpecs(ctx, options.Format, options.Quality, options.Output, options.AllowUnknownExtensions)
+	spec.Format, err = parseFormatSpecs(ctx, options.Format, options.Quality, outputFilename, options.AllowUnknownExtensions)
 	if err != nil {
 		return nil, err
 	}
@@ -220,6 +223,15 @@ func ParseTransformSpecs(ctx context.Context, options *ForgeOptions) (*transform
 	spec.Flip, err = parseFlipSpecs(ctx, options.Flip)
 	if err != nil {
 		return nil, err
+	}
+
+	switch options.Rotate {
+	case 0:
+	case 90, 180, 270:
+		spec.Rotate = &transforms.RotateSpec{AngleOfRotation: options.Rotate}
+	default:
+		Logger.ErrorContext(ctx, "rotate must be 90, 180, or 270 degrees (0 disables)", "rotate", options.Rotate)
+		return nil, ErrRotateSpecInvalid
 	}
 
 	return spec, nil

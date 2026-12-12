@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"hephaestus/internal/utils"
 	"image"
+	"image/color"
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
@@ -24,6 +25,7 @@ type TransformSpec struct {
 	Crop   *CropImageSpec   `json:"crop"`
 	Resize *ResizeImageSpec `json:"resize"`
 	Flip   *FlipSpec        `json:"flip"`
+	Rotate *RotateSpec      `json:"rotate,omitempty"`
 }
 
 type Transformer struct {
@@ -43,6 +45,9 @@ func NewTransformer(logger *slog.Logger) *Transformer {
 func (t *Transformer) Transform(img image.Image, spec *TransformSpec) (image.Image, error) {
 	if spec.Flip != nil && spec.Flip.AngleofAxis != -1 {
 		img = ProcessImageOrientation(img, spec.Flip)
+	}
+	if spec.Rotate != nil {
+		img = ProcessImageRotation(img, spec.Rotate)
 	}
 	if spec.Crop != nil {
 		img = ProcessImageCrop(img, spec.Crop)
@@ -137,6 +142,10 @@ func (t *TransformSpec) String() string {
 		parts = append(parts, fmt.Sprintf("flip=%d", t.Flip.AngleofAxis))
 	}
 
+	if t.Rotate != nil {
+		parts = append(parts, fmt.Sprintf("rotate=%d", t.Rotate.AngleOfRotation))
+	}
+
 	if t.Resize != nil {
 		parts = append(parts, fmt.Sprintf("resize=%dx%d", t.Resize.Width, t.Resize.Height))
 	}
@@ -153,7 +162,7 @@ func (t *TransformSpec) String() string {
 }
 
 func (t *TransformSpec) Empty() bool {
-	if t.Crop == nil && t.Filter == nil && t.Flip == nil && t.Resize == nil && t.Format == nil {
+	if t.Crop == nil && t.Filter == nil && t.Flip == nil && t.Rotate == nil && t.Resize == nil && t.Format == nil {
 		return true
 	}
 	return false
@@ -203,9 +212,37 @@ func (t *Transformer) WriteTransformed(
 	}, nil
 }
 
-// OpenImageFromReader decodes an image from an io.Reader.
+const (
+	maxImageDimension = 16_384
+	maxImagePixels    = 40_000_000
+	maxImageHeader    = 16 << 20
+)
+
+func ValidateImageDimensions(width, height int) error {
+	if width < 1 || height < 1 {
+		return fmt.Errorf("image dimensions %dx%d must be positive", width, height)
+	}
+	if width > maxImageDimension || height > maxImageDimension || width > maxImagePixels/height {
+		return fmt.Errorf("image dimensions %dx%d exceed limits (%d pixels per side and %d pixels total)",
+			width, height, maxImageDimension, maxImagePixels)
+	}
+	return nil
+}
+
+// OpenImageFromReader checks dimensions before decoding, replaying the header for streams.
 func OpenImageFromReader(r io.Reader) (image.Image, error) {
-	img, _, err := image.Decode(r)
+	var header bytes.Buffer
+	config, _, err := image.DecodeConfig(io.TeeReader(io.LimitReader(r, maxImageHeader), &header))
+	if err != nil {
+		if header.Len() == maxImageHeader {
+			return nil, fmt.Errorf("image dimensions could not be read from the first %d bytes: %w", maxImageHeader, err)
+		}
+		return nil, err
+	}
+	if err := ValidateImageDimensions(config.Width, config.Height); err != nil {
+		return nil, err
+	}
+	img, _, err := image.Decode(io.MultiReader(&header, r))
 	if err != nil {
 		return nil, err
 	}
@@ -225,4 +262,64 @@ func OpenImage(path string) (image.Image, error) {
 	defer imageFile.Close()
 
 	return OpenImageFromReader(imageFile)
+}
+
+type ImageInfo struct {
+	Path          string `json:"path,omitempty"`
+	FileSizeBytes int64  `json:"file_size_bytes"`
+	HasAlpha      bool   `json:"has_alpha,omitempty"`
+	BitDepth      int    `json:"bit_depth,omitempty"`
+	Width         int    `json:"width"`
+	Height        int    `json:"height"`
+	Format        string `json:"format"`
+	ColorModel    string `json:"color_model"`
+}
+
+func (t *Transformer) GetImageInfo(ctx context.Context, r io.Reader) (ImageInfo, error) {
+	if err := ctx.Err(); err != nil {
+		return ImageInfo{}, err
+	}
+	config, format, err := image.DecodeConfig(r)
+	if err != nil {
+		return ImageInfo{}, err
+	}
+
+	return ImageInfo{
+		Width:      config.Width,
+		Height:     config.Height,
+		Format:     format,
+		ColorModel: colorModelName(config.ColorModel),
+	}, nil
+}
+
+func colorModelName(m color.Model) string {
+	switch m {
+	case color.RGBAModel:
+		return "RGBA"
+	case color.RGBA64Model:
+		return "RGBA64"
+	case color.NRGBAModel:
+		return "NRGBA"
+	case color.NRGBA64Model:
+		return "NRGBA64"
+	case color.AlphaModel:
+		return "Alpha"
+	case color.Alpha16Model:
+		return "Alpha16"
+	case color.GrayModel:
+		return "Gray"
+	case color.Gray16Model:
+		return "Gray16"
+	case color.CMYKModel:
+		return "CMYK"
+	case color.YCbCrModel:
+		return "YCbCr"
+	case color.NYCbCrAModel:
+		return "NYCbCrA"
+	default:
+		if _, ok := m.(color.Palette); ok {
+			return "Paletted"
+		}
+		return fmt.Sprintf("%T", m)
+	}
 }

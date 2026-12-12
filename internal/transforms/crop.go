@@ -3,7 +3,8 @@ package transforms
 import (
 	"image"
 	"image/color"
-	"math"
+
+	"golang.org/x/image/draw"
 )
 
 type CropImageSpec struct {
@@ -19,45 +20,57 @@ type ResizeImageSpec struct {
 }
 
 func ProcessImageResize(img image.Image, spec *ResizeImageSpec) image.Image {
-	bounds := img.Bounds()
-	scaleX := float64(bounds.Dx()) / float64(spec.Width)
-	scaleY := float64(bounds.Dy()) / float64(spec.Height)
-	newImage := image.NewRGBA(image.Rect(0, 0, spec.Width, spec.Height))
+	dst := image.Rect(0, 0, spec.Width, spec.Height)
+	src := img.Bounds()
+	if spec.Width <= 0 || spec.Height <= 0 {
+		return image.NewRGBA(image.Rectangle{})
+	}
+	if !src.Empty() && (dst.Dx() < src.Dx() || dst.Dy() < src.Dy()) {
+		// Shrink before enlarging so mixed-axis resizes need only a small intermediate.
+		shrunk := image.NewRGBA(image.Rect(0, 0, min(dst.Dx(), src.Dx()), min(dst.Dy(), src.Dy())))
+		downscaleArea(shrunk, img)
+		if shrunk.Bounds() == dst {
+			return shrunk
+		}
+		img, src = shrunk, shrunk.Bounds()
+	}
+	resized := image.NewRGBA(dst)
+	draw.ApproxBiLinear.Scale(resized, dst, img, src, draw.Src, nil)
+	return resized
+}
 
-	for i := 0; i < spec.Width; i++ {
-		for j := 0; j < spec.Height; j++ {
-			xIn := (float64(i)+0.5)*scaleX - 0.5
-			yIn := (float64(j)+0.5)*scaleY - 0.5
+func downscaleArea(dst *image.RGBA, src image.Image) {
+	bounds := src.Bounds()
+	sw, sh := int64(bounds.Dx()), int64(bounds.Dy())
+	dw, dh := int64(dst.Bounds().Dx()), int64(dst.Bounds().Dy())
+	area := uint64(sw) * uint64(sh)
+	channel := func(sum uint64) uint8 {
+		return uint8((sum + 128*area) / (257 * area))
+	}
 
-			x0 := int(math.Floor(xIn))
-			x1 := x0 + 1
-			y0 := int(math.Floor(yIn))
-			y1 := y0 + 1
-
-			dx := xIn - float64(x0)
-			dy := yIn - float64(y0)
-
-			r1, g1, b1, a1 := img.At(x0, y0).RGBA()
-			r2, g2, b2, a2 := img.At(x1, y0).RGBA()
-			r3, g3, b3, a3 := img.At(x0, y1).RGBA()
-			r4, g4, b4, a4 := img.At(x1, y1).RGBA()
-
-			r1f, g1f, b1f, af := float64(r1>>8), float64(g1>>8), float64(b1>>8), float64(a1>>8)
-			r2f, g2f, b2f, a2f := float64(r2>>8), float64(g2>>8), float64(b2>>8), float64(a2>>8)
-			r3f, g3f, b3f, a3f := float64(r3>>8), float64(g3>>8), float64(b3>>8), float64(a3>>8)
-			r4f, g4f, b4f, a4f := float64(r4>>8), float64(g4>>8), float64(b4>>8), float64(a4>>8)
-
-			r := (1-dx)*(1-dy)*r1f + dx*(1-dy)*r2f + (1-dx)*dy*r3f + dx*dy*r4f
-			g := (1-dx)*(1-dy)*g1f + dx*(1-dy)*g2f + (1-dx)*dy*g3f + dx*dy*g4f
-			b := (1-dx)*(1-dy)*b1f + dx*(1-dy)*b2f + (1-dx)*dy*b3f + dx*dy*b4f
-			a := (1-dx)*(1-dy)*af + dx*(1-dy)*a2f + (1-dx)*dy*a3f + dx*dy*a4f
-
-			newImage.Set(i, j, color.RGBA{
-				Clamp(r), Clamp(g), Clamp(b), Clamp(a),
+	// Measure overlaps on an integer grid shared by the source and destination pixels.
+	for y := range dh {
+		top, bottom := y*sh, (y+1)*sh
+		for x := range dw {
+			left, right := x*sw, (x+1)*sw
+			var red, green, blue, alpha uint64
+			for sy := top / dh; sy*dh < bottom; sy++ {
+				overlapY := min(bottom, (sy+1)*dh) - max(top, sy*dh)
+				for sx := left / dw; sx*dw < right; sx++ {
+					overlapX := min(right, (sx+1)*dw) - max(left, sx*dw)
+					weight := uint64(overlapX) * uint64(overlapY)
+					r, g, b, a := src.At(bounds.Min.X+int(sx), bounds.Min.Y+int(sy)).RGBA()
+					red += uint64(r) * weight
+					green += uint64(g) * weight
+					blue += uint64(b) * weight
+					alpha += uint64(a) * weight
+				}
+			}
+			dst.SetRGBA(int(x), int(y), color.RGBA{
+				R: channel(red), G: channel(green), B: channel(blue), A: channel(alpha),
 			})
 		}
 	}
-	return newImage
 }
 
 func ProcessImageCrop(img image.Image, spec *CropImageSpec) image.Image {
