@@ -10,6 +10,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
 
@@ -37,23 +38,26 @@ type ForgeOptions struct {
 var Logger *slog.Logger
 
 func HandlerFunc(ctx context.Context, cmd *cli.Command, options *ForgeOptions) error {
+	configureLogger(options.Quiet, options.Verbose)
+	if options.Output == stdinArg {
+		options.Output = "-"
+	}
+	return runInputs(ctx, inputArgs(cmd), options, os.Stdin, os.Stdout)
+}
+
+func configureLogger(quiet, verbose bool) {
 	logLevel := "info"
 	format := logger.LogOutputFormatText
-	if options.Verbose {
+	if verbose {
 		logLevel = "debug"
 	}
-	if options.Quiet {
+	if quiet {
 		logLevel = "error"
 	}
 	Logger = logger.New(logger.Config{
 		Level:           logLevel,
 		LogOutputFormat: &format,
 	})
-
-	if options.Output == stdinArg {
-		options.Output = "-"
-	}
-	return runInputs(ctx, inputArgs(cmd), options, os.Stdin, os.Stdout)
 }
 
 func runCLI(ctx context.Context, inputPath string, options *ForgeOptions, stdin io.Reader, stdout io.Writer) error {
@@ -61,10 +65,11 @@ func runCLI(ctx context.Context, inputPath string, options *ForgeOptions, stdin 
 	if err != nil {
 		return err
 	}
-	return runImage(ctx, imageJob{input: inputPath, output: options.Output}, spec, transforms.NewTransformer(Logger), stdin, stdout)
+	job := imageJob{input: inputPath, output: options.Output, spec: spec}
+	return runImage(ctx, job, transforms.NewTransformer(Logger), nil, stdin, stdout)
 }
 
-func runImage(ctx context.Context, job imageJob, spec *transforms.TransformSpec, transformer *transforms.Transformer, stdin io.Reader, stdout io.Writer) error {
+func runImage(ctx context.Context, job imageJob, transformer *transforms.Transformer, outputRoot *os.Root, stdin io.Reader, stdout io.Writer) error {
 	var img image.Image
 	var err error
 	if job.input == "-" {
@@ -80,11 +85,12 @@ func runImage(ctx context.Context, job imageJob, spec *transforms.TransformSpec,
 	out := stdout
 	var file *os.File
 	if job.output != "-" {
-		writePath := job.output
-		if job.stagedOutput != "" {
-			writePath = job.stagedOutput
+		const flags = os.O_CREATE | os.O_WRONLY | os.O_TRUNC
+		if outputRoot == nil {
+			file, err = os.OpenFile(job.output, flags, 0644)
+		} else {
+			file, err = outputRoot.OpenFile(job.stagedOutput, flags, 0644)
 		}
-		file, err = os.OpenFile(writePath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
 		if err != nil {
 			Logger.ErrorContext(ctx, "opening output image failed", "input", job.input, "output", job.output, "error", err)
 			return ErrFailedToOpenOutput
@@ -92,7 +98,7 @@ func runImage(ctx context.Context, job imageJob, spec *transforms.TransformSpec,
 		out = file
 	}
 
-	result, err := transformer.WriteTransformed(ctx, img, spec, out)
+	result, err := transformer.WriteTransformed(ctx, img, job.spec, out)
 	if file != nil {
 		closeErr := file.Close()
 		if closeErr != nil {
@@ -103,8 +109,8 @@ func runImage(ctx context.Context, job imageJob, spec *transforms.TransformSpec,
 		Logger.ErrorContext(ctx, "image transformation failed", "input", job.input, "output", job.output, "error", err)
 		return err
 	}
-	if job.stagedOutput != "" {
-		if err := os.Rename(job.stagedOutput, job.output); err != nil {
+	if outputRoot != nil {
+		if err := publishImage(outputRoot, job); err != nil {
 			Logger.ErrorContext(ctx, "publishing output image failed", "input", job.input, "output", job.output, "error", err)
 			return err
 		}
@@ -117,13 +123,24 @@ func runImage(ctx context.Context, job imageJob, spec *transforms.TransformSpec,
 	Logger.InfoContext(ctx, "image transformed successfully",
 		"input", job.input,
 		"output", outputTarget,
-		"format", spec.Format.Format,
+		"format", job.spec.Format.Format,
 		"width", result.Width,
 		"height", result.Height,
 		"size_bytes", result.BytesWritten,
 	)
 
 	return nil
+}
+
+func publishImage(root *os.Root, job imageJob) error {
+	output, err := filepath.Rel(root.Name(), job.output)
+	if err != nil {
+		return err
+	}
+	if err := root.MkdirAll(filepath.Dir(output), 0755); err != nil {
+		return err
+	}
+	return root.Rename(job.stagedOutput, output)
 }
 
 // urfave/cli stops parsing at a bare dash and drops the arguments that follow it.
@@ -156,15 +173,22 @@ type transformEnvSource struct {
 }
 
 func (source transformEnvSource) Lookup() (string, bool) {
-	// The root command reads environment defaults before dispatching to info.
-	if args := source.command.Args(); args != nil && args.First() == infoCommandName {
+	// The root command reads environment defaults before dispatching to a subcommand.
+	if args := source.command.Args(); args != nil && source.command.Command(args.First()) != nil {
 		return "", false
 	}
 	return source.ValueSource.Lookup()
 }
 
+func defaultForgeOptions() *ForgeOptions {
+	return &ForgeOptions{
+		Format: "webp", Quality: 75, Resize: "none", Crop: "none", Filter: "none", Flip: -1,
+		Jobs: min(4, runtime.GOMAXPROCS(0)),
+	}
+}
+
 func newCommand() *cli.Command {
-	options := &ForgeOptions{}
+	options := defaultForgeOptions()
 
 	cmd := &cli.Command{
 		Name:                  "hephaestus",
@@ -172,7 +196,7 @@ func newCommand() *cli.Command {
 		EnableShellCompletion: true,
 		Usage:                 "transform or inspect images",
 		ArgsUsage:             "<input-image-or-glob>...",
-		Commands:              []*cli.Command{newInfoCommand()},
+		Commands:              []*cli.Command{newInfoCommand(), newFolderBatchCommand()},
 	}
 	env := func(key string) cli.ValueSourceChain {
 		source := cli.EnvVar(key)
@@ -194,7 +218,7 @@ func newCommand() *cli.Command {
 			Name:        "jobs",
 			Local:       true,
 			Aliases:     []string{"j"},
-			Value:       min(4, runtime.GOMAXPROCS(0)),
+			Value:       options.Jobs,
 			Usage:       "maximum number of images to process concurrently",
 			Destination: &options.Jobs,
 		},
@@ -202,7 +226,7 @@ func newCommand() *cli.Command {
 		&cli.StringFlag{
 			Name:        "format",
 			Local:       true,
-			Value:       "webp",
+			Value:       options.Format,
 			Usage:       "output format: webp|jpeg|png",
 			Sources:     env("HS_FORMAT_DEFAULT"),
 			Destination: &options.Format,
@@ -212,7 +236,7 @@ func newCommand() *cli.Command {
 		&cli.IntFlag{
 			Name:        "quality",
 			Local:       true,
-			Value:       75,
+			Value:       options.Quality,
 			Usage:       "compression quality (1–100, used for webp/jpeg)",
 			Sources:     env("HS_QUALITY_DEFAULT"),
 			Destination: &options.Quality,
@@ -222,7 +246,7 @@ func newCommand() *cli.Command {
 		&cli.StringFlag{
 			Name:        "resize",
 			Local:       true,
-			Value:       "none",
+			Value:       options.Resize,
 			Usage:       "resize image to WIDTHxHEIGHT (example: 1600x900)",
 			Sources:     env("HS_RESIZE_DEFAULT"),
 			Destination: &options.Resize,
@@ -232,7 +256,7 @@ func newCommand() *cli.Command {
 		&cli.StringFlag{
 			Name:        "crop",
 			Local:       true,
-			Value:       "none",
+			Value:       options.Crop,
 			Usage:       "crop image: WIDTHxHEIGHT+X+Y or WIDTHxHEIGHT,X,Y",
 			Sources:     env("HS_CROP_DEFAULT"),
 			Destination: &options.Crop,
@@ -242,7 +266,7 @@ func newCommand() *cli.Command {
 		&cli.StringFlag{
 			Name:        "filter",
 			Local:       true,
-			Value:       "none",
+			Value:       options.Filter,
 			Usage:       "apply color filter: none|grayscale|invert|sepia",
 			Sources:     env("HS_FILTER_DEFAULT"),
 			Destination: &options.Filter,
@@ -252,7 +276,7 @@ func newCommand() *cli.Command {
 		&cli.IntFlag{
 			Name:        "flip",
 			Local:       true,
-			Value:       -1,
+			Value:       options.Flip,
 			Usage:       "mirror across both axes (45|135), left-right (0|180), or top-bottom (90); -1 disables",
 			Sources:     env("HS_FLIP_DEFAULT"),
 			Destination: &options.Flip,

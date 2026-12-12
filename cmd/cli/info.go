@@ -28,16 +28,23 @@ func newInfoCommand() *cli.Command {
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
 			root := cmd.Root()
-			for _, flag := range root.Flags {
-				if flag.IsSet() {
-					err := fmt.Errorf("--%s cannot be used with info", flag.Names()[0])
-					fmt.Fprintln(root.ErrWriter, err)
-					return err
-				}
+			if err := rejectRootFlags(cmd); err != nil {
+				return err
 			}
 			return runInfo(ctx, inputArgs(cmd), root.Reader, root.Writer, root.ErrWriter)
 		},
 	}
+}
+
+func rejectRootFlags(cmd *cli.Command) error {
+	for _, flag := range cmd.Root().Flags {
+		if flag.IsSet() {
+			err := fmt.Errorf("--%s cannot be used before %s", flag.Names()[0], cmd.Name)
+			fmt.Fprintln(cmd.Root().ErrWriter, err)
+			return err
+		}
+	}
+	return nil
 }
 
 func runInfo(ctx context.Context, inputs []string, stdin io.Reader, stdout, stderr io.Writer) error {

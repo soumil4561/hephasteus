@@ -1,11 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"image"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -89,6 +91,87 @@ func TestBatchRetainsInputsAfterStdinDash(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(output, "source.png")); err != nil {
 		t.Errorf("expected output for the input after stdin, got %v", err)
+	}
+}
+
+func TestFolderBatchMirrorsPathsAndAppliesOverrides(t *testing.T) {
+	t.Setenv("HS_QUALITY_DEFAULT", "invalid transform environment default")
+	dir := t.TempDir()
+	source := filepath.Join(dir, "assets")
+	output := filepath.Join(dir, "public", "images")
+	config := filepath.Join(dir, "images.json")
+	png := makeTestPNG(t, 12, 8)
+	for _, path := range []string{"projects/a/cover.png", "projects/b/cover.png", "hero.png"} {
+		writeBatchFixture(t, filepath.Join(source, path), png)
+	}
+	writeBatchFixture(t, filepath.Join(source, "README.txt"), []byte("ignored"))
+	writeBatchFixture(t, config, []byte(`{
+		"defaults": {"format": "png", "resize": "6x4"},
+		"overrides": {"hero.png": {"format": "jpeg", "resize": "none", "rotate": 90}}
+	}`))
+
+	args := []string{"hephaestus", "batch", "--input-dir", source, "--output-dir", output, "--config", config, "-j", "20"}
+	if err := newCommand().Run(context.Background(), commandArgs(args)); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		path   string
+		format string
+		size   image.Point
+	}{
+		{"projects/a/cover.png", "png", image.Pt(6, 4)},
+		{"projects/b/cover.png", "png", image.Pt(6, 4)},
+		{"hero.jpeg", "jpeg", image.Pt(8, 12)},
+	} {
+		data, err := os.ReadFile(filepath.Join(output, tc.path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		img, format, err := image.Decode(bytes.NewReader(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if format != tc.format || img.Bounds().Size() != tc.size {
+			t.Errorf("%s decoded as %s with bounds %v", tc.path, format, img.Bounds())
+		}
+	}
+	if _, err := os.Stat(filepath.Join(output, "README.webp")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("non-image file was processed: %v", err)
+	}
+}
+
+func TestFolderBatchValidatesConfigAndCollisionsBeforeWriting(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		config     string
+		secondFile string
+		wantErr    string
+	}{
+		{"unmatched override", `{"overrides":{"missing.png":{"quality":90}}}`, "", "missing.png"},
+		{"invalid key", `{"defaults":{"quailty":90}}`, "", "quailty"},
+		{"invalid transform", `{"overrides":{"hero.png":{"quality":0}}}`, "", "hero.png"},
+		{"output collision", `{}`, "hero.jpg", "output paths collide"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			source := filepath.Join(dir, "assets")
+			output := filepath.Join(dir, "public")
+			config := filepath.Join(dir, "images.json")
+			png := makeTestPNG(t, 12, 8)
+			writeBatchFixture(t, filepath.Join(source, "hero.png"), png)
+			if tc.secondFile != "" {
+				writeBatchFixture(t, filepath.Join(source, tc.secondFile), png)
+			}
+			writeBatchFixture(t, config, []byte(tc.config))
+			args := []string{"hephaestus", "batch", "--input-dir", source, "--output-dir", output, "--config", config}
+			err := newCommand().Run(context.Background(), commandArgs(args))
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("expected an error containing %q, got %v", tc.wantErr, err)
+			}
+			if _, err := os.Stat(output); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("expected no output directory, got %v", err)
+			}
+		})
 	}
 }
 
